@@ -1,84 +1,85 @@
 const { initAuthCreds, BufferJSON, proto } = require('@whiskeysockets/baileys');
 
-/**
- * Persists Baileys auth creds and Signal keys in Supabase `public.wa_sessions`
- * so WhatsApp sessions survive container restarts on Hugging Face Spaces / Koyeb.
- */
-async function useSupabaseAuthState(supabase, userId, sessionToken) {
-  const { data: existing, error } = await supabase
-    .from('wa_sessions')
-    .select('creds, keys')
-    .eq('user_id', userId)
-    .eq('session_token', sessionToken)
-    .maybeSingle();
+function useSupabaseAuthState(supabase, sessionKey) {
+  const tableName = 'wa_sessions';
 
-  if (error) {
-    throw new Error('Failed to load wa_sessions: ' + error.message);
+  async function readData(category, id) {
+    const key = `${sessionKey}:${category}:${id}`;
+    const { data, error } = await supabase
+      .from(tableName)
+      .select('data')
+      .eq('session_key', key)
+      .maybeSingle();
+
+    if (error || !data || !data.data) return null;
+    return JSON.parse(JSON.stringify(data.data), BufferJSON.reviver);
   }
 
-  let creds;
-  if (existing?.creds && Object.keys(existing.creds).length > 0) {
-    creds = JSON.parse(JSON.stringify(existing.creds), BufferJSON.reviver);
-  } else {
-    creds = initAuthCreds();
-  }
+  async function writeData(category, id, value) {
+    const key = `${sessionKey}:${category}:${id}`;
+    const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
 
-  let keyStore = {};
-  if (existing?.keys && Object.keys(existing.keys).length > 0) {
-    keyStore = JSON.parse(JSON.stringify(existing.keys), BufferJSON.reviver);
-  }
-
-  const persist = async () => {
-    const serializedCreds = JSON.parse(JSON.stringify(creds, BufferJSON.replacer));
-    const serializedKeys = JSON.parse(JSON.stringify(keyStore, BufferJSON.replacer));
-    await supabase.from('wa_sessions').upsert(
-      {
-        user_id: userId,
-        session_token: sessionToken,
-        creds: serializedCreds,
-        keys: serializedKeys,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id,session_token' }
-    );
-  };
-
-  return {
-    state: {
-      creds,
-      keys: {
-        get: async (type, ids) => {
-          const data = {};
-          const typeMap = keyStore[type] || {};
-          for (const id of ids) {
-            let value = typeMap[id];
-            if (type === 'app-state-sync-key' && value) {
-              value = proto.Message.AppStateSyncKeyData.fromObject(value);
-            }
-            if (value !== undefined) {
-              data[id] = value;
-            }
-          }
-          return data;
+    await supabase
+      .from(tableName)
+      .upsert(
+        {
+          session_key: key,
+          data: serialized,
+          updated_at: new Date().toISOString(),
         },
-        set: async (data) => {
-          for (const category of Object.keys(data)) {
-            if (!keyStore[category]) keyStore[category] = {};
-            for (const id of Object.keys(data[category])) {
-              const value = data[category][id];
-              if (value) {
-                keyStore[category][id] = value;
-              } else {
-                delete keyStore[category][id];
+        { onConflict: 'session_key' }
+      );
+  }
+
+  async function removeData(category, id) {
+    const key = `${sessionKey}:${category}:${id}`;
+    await supabase
+      .from(tableName)
+      .delete()
+      .eq('session_key', key);
+  }
+
+  return (async () => {
+    const creds = (await readData('creds', 'main')) || initAuthCreds();
+
+    return {
+      state: {
+        creds,
+        keys: {
+          get: async (type, ids) => {
+            const result = {};
+            await Promise.all(
+              ids.map(async (id) => {
+                let value = await readData(type, id);
+                if (type === 'app-state-sync-key' && value) {
+                  value = proto.Message.AppStateSyncKeyData.fromObject(value);
+                }
+                result[id] = value;
+              })
+            );
+            return result;
+          },
+          set: async (data) => {
+            const tasks = [];
+            for (const category of Object.keys(data)) {
+              for (const id of Object.keys(data[category])) {
+                const value = data[category][id];
+                if (value) {
+                  tasks.push(writeData(category, id, value));
+                } else {
+                  tasks.push(removeData(category, id));
+                }
               }
             }
-          }
-          await persist();
+            await Promise.all(tasks);
+          },
         },
       },
-    },
-    saveCreds: persist,
-  };
+      saveCreds: async () => {
+        await writeData('creds', 'main', creds);
+      },
+    };
+  })();
 }
 
 module.exports = { useSupabaseAuthState };
