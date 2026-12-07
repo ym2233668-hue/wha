@@ -45,9 +45,19 @@ const statuses = new Map();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function normalizePhoneDigits(rawPhone) {
+  let digits = String(rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  // لو رقم مصري يبدأ بـ 01 بطول 11 رقم نضيف كود مصر 20
+  if (digits.length === 11 && digits.startsWith('01')) {
+    digits = `20${digits.slice(1)}`;
+  }
+  return digits;
+}
+
 function formatPhoneToJid(phone) {
-  const digits = String(phone || '').replace(/\D/g, '');
-  if (!digits) return null;
+  const digits = normalizePhoneDigits(phone);
+  if (!digits || digits.length < 8) return null;
   return `${digits}@s.whatsapp.net`;
 }
 
@@ -56,7 +66,7 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
     const existing = sockets.get(sessionKey);
     if (phoneForPairing && !existing.authState.creds.registered) {
       try {
-        const cleanPhone = String(phoneForPairing).replace(/\D/g, '');
+        const cleanPhone = normalizePhoneDigits(phoneForPairing);
         const code = await existing.requestPairingCode(cleanPhone);
         pairingCodes.set(sessionKey, code);
       } catch (err) {
@@ -108,8 +118,7 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
   });
 
   if (phoneForPairing && !state.creds.registered) {
-    const cleanPhone = String(phoneForPairing).replace(/\D/g, '');
-    // انتظار قصير لضمان جاهزية سوكيت Baileys قبل طلب Pairing Code
+    const cleanPhone = normalizePhoneDigits(phoneForPairing);
     await sleep(1800);
     const code = await sock.requestPairingCode(cleanPhone);
     pairingCodes.set(sessionKey, code);
@@ -130,7 +139,8 @@ app.get('/api/health', (req, res) => {
 // حالة الاتصال وكود الربط
 app.get('/api/wa/status', async (req, res) => {
   try {
-    const sessionToken = req.query.session_token || req.headers['x-session-token'] || 'default';
+    const sessionToken =
+      req.query.session_token || req.headers['x-session-token'] || 'default';
     const sock = sockets.get(sessionToken);
     const isConnected = Boolean(sock?.user) || statuses.get(sessionToken) === 'connected';
 
@@ -149,9 +159,12 @@ app.get('/api/wa/status', async (req, res) => {
 // طلب كود الربط (Pairing Code)
 app.post('/api/wa/pair', async (req, res) => {
   try {
-    const { phone, session_token } = req.body || {};
-    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
-    const cleanPhone = String(phone || '').replace(/\D/g, '');
+    const body = req.body || {};
+    const rawPhone =
+      body.phone || body.phone_number || body.number || body.mobile || '';
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
+    const cleanPhone = normalizePhoneDigits(rawPhone);
 
     if (!cleanPhone || cleanPhone.length < 8) {
       return res.status(400).json({ ok: false, error: 'رقم الهاتف غير صالح' });
@@ -173,9 +186,13 @@ app.post('/api/wa/pair', async (req, res) => {
 // إرسال رسالة واحدة
 app.post('/api/wa/send', async (req, res) => {
   try {
-    const { phone, message, session_token } = req.body || {};
-    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
-    const jid = formatPhoneToJid(phone);
+    const body = req.body || {};
+    const rawPhone =
+      body.phone || body.phone_number || body.number || body.mobile || '';
+    const message = body.message;
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
+    const jid = formatPhoneToJid(rawPhone);
 
     if (!jid || !message) {
       return res.status(400).json({ ok: false, error: 'الرقم والرسالة مطلوبان' });
@@ -196,8 +213,12 @@ app.post('/api/wa/send', async (req, res) => {
 // إرسال حملة لعدة أرقام
 app.post('/api/wa/campaign', async (req, res) => {
   try {
-    const { phones, message, delayMs = 2000, session_token } = req.body || {};
-    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
+    const body = req.body || {};
+    const phones = body.phones || body.recipients || [];
+    const message = body.message;
+    const delayMs = body.delayMs ?? body.delay_ms ?? 2000;
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
     const list = Array.isArray(phones) ? phones : [];
 
     if (!list.length || !message) {
