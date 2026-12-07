@@ -18,11 +18,11 @@
         <div class="brand-mark">إ</div>
         <div class="brand-text">
           <h1>لوحة تحكم الإدارة</h1>
-          <span>موقع العروض &bull; إدارة شاملة</span>
+          <span>موقع العروض &bull; الشحن والأرصدة وأمان الـ IP</span>
         </div>
       </a>
       <div class="nav-actions">
-        <a href="index.html" class="btn btn-outline btn-sm">العودة للمتجر</a>
+        <a href="index.html" class="btn btn-outline btn-sm">العودة للمنصة</a>
         <button id="adminLogoutBtn" class="btn btn-danger-outline btn-sm hidden" onclick="adminLogout()">تسجيل الخروج</button>
       </div>
     </div>
@@ -33,7 +33,7 @@
     <section id="adminLoginGate" class="card" style="max-width:440px;margin:40px auto;">
       <h3 style="color:var(--navy);font-weight:800;margin-bottom:8px;">دخول المشرفين</h3>
       <p style="color:var(--text-secondary);font-size:0.9rem;margin-bottom:18px;">
-        يرجى تسجيل الدخول بحساب يملك صلاحية الإدارة (`is_admin = true`).
+        يرجى تسجيل الدخول بحساب يملك صلاحية الإدارة (<code>is_admin = true</code>).
       </p>
       <form onsubmit="handleAdminLogin(event)">
         <div class="form-group">
@@ -52,117 +52,12 @@
     <!-- Admin Workspace -->
     <section id="adminDashboard" class="hidden">
       <div class="admin-tabs">
-        <button class="tab-btn active" onclick="switchAdminTab('offersTab', this)">إدارة العروض</button>
-        <button class="tab-btn" onclick="switchAdminTab('ordersTab', this)">طلبات العروض</button>
-        <button class="tab-btn" onclick="switchAdminTab('topupsTab', this)">طلبات الشحن والأرصدة</button>
+        <button class="tab-btn active" onclick="switchAdminTab('topupsTab', this)">طلبات الشحن والأرصدة</button>
         <button class="tab-btn" onclick="switchAdminTab('securityTab', this)">أمان الـ IP والحظر</button>
       </div>
 
-      <!-- TAB 1: OFFERS MANAGER -->
-      <div id="offersTab" class="admin-tab-panel">
-        <div class="card" style="margin-bottom:22px;">
-          <h4 id="offerFormTitle" style="color:var(--navy);font-weight:800;margin-bottom:14px;">إضافة عرض جديد</h4>
-          <form id="adminOfferForm" onsubmit="saveOffer(event)">
-            <input id="editOfferId" type="hidden" />
-            <div class="form-row">
-              <div class="form-group">
-                <label for="offerTitle">عنوان العرض</label>
-                <input id="offerTitle" class="form-control" type="text" required />
-              </div>
-              <div class="form-group">
-                <label for="offerCategory">التصنيف</label>
-                <select id="offerCategory" class="form-control">
-                  <option value="باقات الرسائل">باقات الرسائل</option>
-                  <option value="عروض حصرية">عروض حصرية</option>
-                  <option value="أدوات التسويق">أدوات التسويق</option>
-                  <option value="خدمات الأعمال">خدمات الأعمال</option>
-                </select>
-              </div>
-            </div>
-            <div class="form-group">
-              <label for="offerDesc">وصف العرض</label>
-              <textarea id="offerDesc" class="form-control" rows="2" required></textarea>
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="offerOrigPrice">السعر الأصلي</label>
-                <input id="offerOrigPrice" class="form-control" type="number" step="0.01" min="0" required />
-              </div>
-              <div class="form-group">
-                <label for="offerNewPrice">سعر العرض</label>
-                <input id="offerNewPrice" class="form-control" type="number" step="0.01" min="0" required />
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="offerRequiredTier">الباقة المطلوبة</label>
-                <select id="offerRequiredTier" class="form-control">
-                  <option value="basic">عادي (Basic)</option>
-                  <option value="plus">بلس (Plus)</option>
-                  <option value="premium">بريميوم (Premium)</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="offerBadgeText">شارة العرض (اختياري)</label>
-                <input id="offerBadgeText" class="form-control" type="text" placeholder="مثال: خصم 40%" />
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="offerImageFile">رفع صورة (Supabase Storage: offers-media)</label>
-                <input id="offerImageFile" class="form-control" type="file" accept="image/*" />
-              </div>
-              <div class="form-group">
-                <label for="offerImageUrl">أو رابط الصورة المباشر</label>
-                <input id="offerImageUrl" class="form-control" type="url" placeholder="https://..." />
-              </div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="submit" class="btn btn-primary">حفظ العرض</button>
-              <button type="button" class="btn btn-outline" onclick="resetOfferForm()">تفريغ النموذج</button>
-            </div>
-          </form>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>العنوان</th>
-                <th>التصنيف</th>
-                <th>السعر</th>
-                <th>الباقة</th>
-                <th>الحالة</th>
-                <th>إجراءات</th>
-              </tr>
-            </thead>
-            <tbody id="adminOffersBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- TAB 2: ORDERS MANAGER -->
-      <div id="ordersTab" class="admin-tab-panel hidden">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>العرض</th>
-                <th>العميل</th>
-                <th>الهاتف</th>
-                <th>السعر</th>
-                <th>الملاحظات</th>
-                <th>الحالة</th>
-                <th>تحديث</th>
-              </tr>
-            </thead>
-            <tbody id="adminOrdersBody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- TAB 3: TOP-UPS & CREDITS MANAGER -->
-      <div id="topupsTab" class="admin-tab-panel hidden">
+      <!-- TAB 1: TOP-UPS & CREDITS MANAGER -->
+      <div id="topupsTab" class="admin-tab-panel">
         <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">طلبات الشحن اليدوية (فودافون كاش / إنستاباي)</h4>
         <div class="table-wrap" style="margin-bottom:28px;">
           <table>
@@ -199,7 +94,7 @@
         </div>
       </div>
 
-      <!-- TAB 4: IP SECURITY & BAN CONTROL -->
+      <!-- TAB 2: IP SECURITY & BAN CONTROL -->
       <div id="securityTab" class="admin-tab-panel hidden">
         <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">حالة عناوين الـ IP والحسابات المرتبطة</h4>
         <div class="table-wrap" style="margin-bottom:28px;">
