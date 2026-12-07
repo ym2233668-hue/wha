@@ -61,21 +61,30 @@ function formatPhoneToJid(phone) {
   return `${digits}@s.whatsapp.net`;
 }
 
-async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
-  if (sockets.has(sessionKey)) {
+async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshPairing = false) {
+  const cleanPhone = phoneForPairing ? normalizePhoneDigits(phoneForPairing) : null;
+
+  if (sockets.has(sessionKey) && !forceFreshPairing) {
     const existing = sockets.get(sessionKey);
-    if (phoneForPairing && !existing.authState.creds.registered) {
-      try {
-        const cleanPhone = normalizePhoneDigits(phoneForPairing);
-        const code = await existing.requestPairingCode(cleanPhone);
-        pairingCodes.set(sessionKey, code);
-      } catch (err) {
-        console.error('Pairing error on existing socket:', err.message);
-      }
+    if (cleanPhone && !existing.authState?.creds?.registered) {
+      await sleep(1200);
+      const code = await existing.requestPairingCode(cleanPhone);
+      pairingCodes.set(sessionKey, code);
+      statuses.set(sessionKey, 'pairing');
     }
     return existing;
   }
 
+  // لو بنطلب كود ربط جديد، نقفل أي سوكيت قديم لنفس الجلسة عشان الكود يتولد نظيف
+  if (sockets.has(sessionKey) && forceFreshPairing) {
+    const oldSock = sockets.get(sessionKey);
+    sockets.delete(sessionKey);
+    try {
+      oldSock.end?.(new Error('Restarting for fresh pairing code'));
+    } catch (_) {}
+  }
+
+  pairingCodes.delete(sessionKey);
   const { state, saveCreds } = await useSupabaseAuthState(supabase, sessionKey);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -86,7 +95,7 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
     logger: pino({ level: 'silent' }),
     auth: state,
     printQRInTerminal: false,
-    browser: ['Termux-WA', 'Chrome', '1.0.0'],
+    browser: ['Ubuntu', 'Chrome', '22.04.4'],
   });
 
   sockets.set(sessionKey, sock);
@@ -103,30 +112,27 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       statuses.set(sessionKey, shouldReconnect ? 'reconnecting' : 'disconnected');
-      sockets.delete(sessionKey);
 
-      if (shouldReconnect) {
-        setTimeout(() => {
-          getOrCreateSocket(sessionKey).catch((e) =>
-            console.error('Reconnect failed:', e.message)
-          );
-        }, 2500);
-      } else {
+      if (sockets.get(sessionKey) === sock) {
+        sockets.delete(sessionKey);
+      }
+
+      if (!shouldReconnect) {
+        pairingCodes.delete(sessionKey);
         await supabase.from('wa_sessions').delete().like('session_key', `${sessionKey}:%`);
       }
     }
   });
 
-  if (phoneForPairing && !state.creds.registered) {
-    const cleanPhone = normalizePhoneDigits(phoneForPairing);
-    await sleep(1800);
+  if (cleanPhone && !state.creds.registered) {
+    statuses.set(sessionKey, 'pairing');
+    await sleep(2500);
     const code = await sock.requestPairingCode(cleanPhone);
     pairingCodes.set(sessionKey, code);
   }
 
   return sock;
 }
-
 // فحص صحة السيرفر
 app.get('/', (req, res) => {
   res.json({ ok: true, service: 'baileys-server', status: 'online' });
