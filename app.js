@@ -135,8 +135,14 @@ function detectBrowserLabel() {
 async function onSignedIn(session) {
   STATE.user = session.user;
   STATE.accessToken = session.access_token;
+  updateAuthUI();
 
-  await runWorkerSecurityCheck();
+  try {
+    await runWorkerSecurityCheck();
+  } catch (err) {
+    console.error('Security check error:', err);
+  }
+
   if (!STATE.isBanned) {
     await Promise.all([loadSessions(), loadUsageHistory(), loadTopupHistory()]);
     subscribeRealtimeBalance();
