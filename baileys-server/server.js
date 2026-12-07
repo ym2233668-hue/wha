@@ -1,85 +1,239 @@
-const { initAuthCreds, BufferJSON, proto } = require('@whiskeysockets/baileys');
+const express = require('express');
+const pino = require('pino');
+const {
+  default: makeWASocket,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+} = require('@whiskeysockets/baileys');
+const { createClient } = require('@supabase/supabase-js');
+const { useSupabaseAuthState } = require('./supabaseAuthState');
 
-function useSupabaseAuthState(supabase, sessionKey) {
-  const tableName = 'wa_sessions';
+const app = express();
+app.use(express.json({ limit: '10mb' }));
 
-  async function readData(category, id) {
-    const key = `${sessionKey}:${category}:${id}`;
-    const { data, error } = await supabase
-      .from(tableName)
-      .select('data')
-      .eq('session_key', key)
-      .maybeSingle();
+// ضبط CORS بشكل كامل لـ https://wha-bpc.pages.dev وأي Origin آخر
+app.use((req, res, next) => {
+  const origin = req.headers.origin || '*';
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Session-Token, X-Browser-Fingerprint'
+  );
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Vary', 'Origin');
 
-    if (error || !data || !data.data) return null;
-    return JSON.parse(JSON.stringify(data.data), BufferJSON.reviver);
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
   }
+  next();
+});
 
-  async function writeData(category, id, value) {
-    const key = `${sessionKey}:${category}:${id}`;
-    const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer));
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_KEY =
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
-    await supabase
-      .from(tableName)
-      .upsert(
-        {
-          session_key: key,
-          data: serialized,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'session_key' }
-      );
-  }
-
-  async function removeData(category, id) {
-    const key = `${sessionKey}:${category}:${id}`;
-    await supabase
-      .from(tableName)
-      .delete()
-      .eq('session_key', key);
-  }
-
-  return (async () => {
-    const creds = (await readData('creds', 'main')) || initAuthCreds();
-
-    return {
-      state: {
-        creds,
-        keys: {
-          get: async (type, ids) => {
-            const result = {};
-            await Promise.all(
-              ids.map(async (id) => {
-                let value = await readData(type, id);
-                if (type === 'app-state-sync-key' && value) {
-                  value = proto.Message.AppStateSyncKeyData.fromObject(value);
-                }
-                result[id] = value;
-              })
-            );
-            return result;
-          },
-          set: async (data) => {
-            const tasks = [];
-            for (const category of Object.keys(data)) {
-              for (const id of Object.keys(data[category])) {
-                const value = data[category][id];
-                if (value) {
-                  tasks.push(writeData(category, id, value));
-                } else {
-                  tasks.push(removeData(category, id));
-                }
-              }
-            }
-            await Promise.all(tasks);
-          },
-        },
-      },
-      saveCreds: async () => {
-        await writeData('creds', 'main', creds);
-      },
-    };
-  })();
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  console.error('Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY');
+  process.exit(1);
 }
 
-module.exports = { useSupabaseAuthState };
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+const sockets = new Map();
+const pairingCodes = new Map();
+const statuses = new Map();
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function formatPhoneToJid(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return null;
+  return `${digits}@s.whatsapp.net`;
+}
+
+async function getOrCreateSocket(sessionKey, phoneForPairing = null) {
+  if (sockets.has(sessionKey)) {
+    const existing = sockets.get(sessionKey);
+    if (phoneForPairing && !existing.authState.creds.registered) {
+      try {
+        const cleanPhone = String(phoneForPairing).replace(/\D/g, '');
+        const code = await existing.requestPairingCode(cleanPhone);
+        pairingCodes.set(sessionKey, code);
+      } catch (err) {
+        console.error('Pairing error on existing socket:', err.message);
+      }
+    }
+    return existing;
+  }
+
+  const { state, saveCreds } = await useSupabaseAuthState(supabase, sessionKey);
+  const { version } = await fetchLatestBaileysVersion();
+
+  statuses.set(sessionKey, state.creds.registered ? 'connected' : 'connecting');
+
+  const sock = makeWASocket({
+    version,
+    logger: pino({ level: 'silent' }),
+    auth: state,
+    printQRInTerminal: false,
+    browser: ['Termux-WA', 'Chrome', '1.0.0'],
+  });
+
+  sockets.set(sessionKey, sock);
+
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect } = update;
+
+    if (connection === 'open') {
+      statuses.set(sessionKey, 'connected');
+      pairingCodes.delete(sessionKey);
+    } else if (connection === 'close') {
+      const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      statuses.set(sessionKey, shouldReconnect ? 'reconnecting' : 'disconnected');
+      sockets.delete(sessionKey);
+
+      if (shouldReconnect) {
+        setTimeout(() => {
+          getOrCreateSocket(sessionKey).catch((e) =>
+            console.error('Reconnect failed:', e.message)
+          );
+        }, 2500);
+      } else {
+        await supabase.from('wa_sessions').delete().like('session_key', `${sessionKey}:%`);
+      }
+    }
+  });
+
+  if (phoneForPairing && !state.creds.registered) {
+    const cleanPhone = String(phoneForPairing).replace(/\D/g, '');
+    // انتظار قصير لضمان جاهزية سوكيت Baileys قبل طلب Pairing Code
+    await sleep(1800);
+    const code = await sock.requestPairingCode(cleanPhone);
+    pairingCodes.set(sessionKey, code);
+  }
+
+  return sock;
+}
+
+// فحص صحة السيرفر
+app.get('/', (req, res) => {
+  res.json({ ok: true, service: 'baileys-server', status: 'online' });
+});
+
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, uptime: process.uptime() });
+});
+
+// حالة الاتصال وكود الربط
+app.get('/api/wa/status', async (req, res) => {
+  try {
+    const sessionToken = req.query.session_token || req.headers['x-session-token'] || 'default';
+    const sock = sockets.get(sessionToken);
+    const isConnected = Boolean(sock?.user) || statuses.get(sessionToken) === 'connected';
+
+    res.json({
+      ok: true,
+      connected: isConnected,
+      status: isConnected ? 'connected' : statuses.get(sessionToken) || 'disconnected',
+      pairingCode: pairingCodes.get(sessionToken) || null,
+      phone: sock?.user?.id ? sock.user.id.split(':')[0] : null,
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// طلب كود الربط (Pairing Code)
+app.post('/api/wa/pair', async (req, res) => {
+  try {
+    const { phone, session_token } = req.body || {};
+    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
+    const cleanPhone = String(phone || '').replace(/\D/g, '');
+
+    if (!cleanPhone || cleanPhone.length < 8) {
+      return res.status(400).json({ ok: false, error: 'رقم الهاتف غير صالح' });
+    }
+
+    await getOrCreateSocket(sessionKey, cleanPhone);
+    const code = pairingCodes.get(sessionKey) || null;
+
+    res.json({
+      ok: true,
+      pairingCode: code,
+      status: statuses.get(sessionKey) || 'pairing',
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// إرسال رسالة واحدة
+app.post('/api/wa/send', async (req, res) => {
+  try {
+    const { phone, message, session_token } = req.body || {};
+    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
+    const jid = formatPhoneToJid(phone);
+
+    if (!jid || !message) {
+      return res.status(400).json({ ok: false, error: 'الرقم والرسالة مطلوبان' });
+    }
+
+    const sock = await getOrCreateSocket(sessionKey);
+    if (!sock?.user) {
+      return res.status(400).json({ ok: false, error: 'رقم الواتساب غير متصل بعد' });
+    }
+
+    await sock.sendMessage(jid, { text: String(message) });
+    res.json({ ok: true, phone: jid.split('@')[0], status: 'sent' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// إرسال حملة لعدة أرقام
+app.post('/api/wa/campaign', async (req, res) => {
+  try {
+    const { phones, message, delayMs = 2000, session_token } = req.body || {};
+    const sessionKey = session_token || req.headers['x-session-token'] || 'default';
+    const list = Array.isArray(phones) ? phones : [];
+
+    if (!list.length || !message) {
+      return res.status(400).json({ ok: false, error: 'قائمة الأرقام والرسالة مطلوبة' });
+    }
+
+    const sock = await getOrCreateSocket(sessionKey);
+    if (!sock?.user) {
+      return res.status(400).json({ ok: false, error: 'رقم الواتساب غير متصل بعد' });
+    }
+
+    const results = [];
+    for (const rawPhone of list) {
+      const jid = formatPhoneToJid(rawPhone);
+      if (!jid) {
+        results.push({ phone: rawPhone, ok: false, error: 'رقم غير صالح' });
+        continue;
+      }
+
+      try {
+        await sock.sendMessage(jid, { text: String(message) });
+        results.push({ phone: jid.split('@')[0], ok: true });
+      } catch (sendErr) {
+        results.push({ phone: jid.split('@')[0], ok: false, error: sendErr.message });
+      }
+
+      await sleep(Math.min(Math.max(Number(delayMs) || 2000, 800), 15000));
+    }
+
+    res.json({ ok: true, results });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Baileys server running on port ${PORT}`);
+});
