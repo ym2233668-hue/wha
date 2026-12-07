@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>موقع العروض | عروض حصرية وباقات رسائل احترافية</title>
+  <title>موقع العروض | منصة إرسال الواتساب ورصيد الرسائل الموحّد</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -41,14 +41,13 @@
         <div class="brand-mark">ع</div>
         <div class="brand-text">
           <h1>موقع العروض</h1>
-          <span>صفقات ذكية &bull; رصيد رسائل موحّد</span>
+          <span>ربط واتساب سحابي &bull; رصيد رسائل موحّد</span>
         </div>
       </a>
 
       <ul class="nav-links">
-        <li><a href="#offersSection" class="active">العروض الحصرية</a></li>
+        <li><a href="#workspaceSection" class="active">غرفة ربط الواتساب</a></li>
         <li><a href="#tiersSection">الباقات والأسعار</a></li>
-        <li><a href="#workspaceSection">الرصيد وتعدد المتصفحات</a></li>
         <li><a href="#historySection">السجل والطلبات</a></li>
       </ul>
 
@@ -80,7 +79,7 @@
       <div class="tracker-progress-wrap">
         <div class="tracker-progress-meta">
           <span>الرصيد المتبقي: <strong id="trackerBalanceText" style="color:var(--navy);">0</strong> رسالة</span>
-          <span id="trackerStatusHint">مزامنة لحظية عبر كل الجلسات</span>
+          <span>مزامنة لحظية عبر كل المتصفحات</span>
         </div>
         <div class="progress-track">
           <div id="trackerProgressFill" class="progress-fill" style="width:0%;"></div>
@@ -99,15 +98,15 @@
     <div class="container">
       <div class="hero-card">
         <div>
-          <span class="hero-kicker">&#9733; منصة العروض المتكاملة والرسائل الذكية</span>
-          <h2>عروض مختارة بعناية، ورصيد رسائل موحّد يعمل عبر جميع متصفحاتك</h2>
+          <span class="hero-kicker">&#9733; منصة إرسال واتساب سحابية (Pairing Code + Spintax)</span>
+          <h2>اربط رقم الواتساب بكود الاقتران وأدر حملاتك عبر متصفحات متعددة برصيد واحد</h2>
           <p>
-            ابدأ بـ <strong>50 رسالة مجانية</strong> فور التسجيل، واستفد من خصومات حصرية، أو انتقل إلى باقة
-            <strong>بريميوم</strong> لتشغيل عدة متصفحات وأجهزة بأرقام إرسال مختلفة على رصيد واحد مشترك بخصم لحظي آمن.
+            ابدأ بـ <strong>50 رسالة مجانية</strong> فور التسجيل، واربط رقمك عبر كود 8 أرقام بدون QR، أو ترقَّ إلى
+            <strong>بريميوم</strong> لتشغيل عدة متصفحات بأرقام واتساب مختلفة على رصيد واحد مشترك بخصم لحظي آمن.
           </p>
           <div class="hero-cta">
-            <a href="#offersSection" class="btn btn-primary">تصفح العروض</a>
-            <a href="#tiersSection" class="btn btn-gold">استكشف الباقات</a>
+            <a href="#workspaceSection" class="btn btn-primary">فتح غرفة ربط الواتساب</a>
+            <a href="#tiersSection" class="btn btn-gold">استكشف الباقات والأسعار</a>
           </div>
         </div>
 
@@ -133,6 +132,149 @@
     </div>
   </section>
 
+  <!-- WhatsApp Pairing & Campaign Console -->
+  <section id="workspaceSection" class="section">
+    <div class="container">
+      <div class="section-header">
+        <div>
+          <h3>غرفة ربط الواتساب وإرسال الحملات</h3>
+          <p>اربط رقمك عبر كود الاقتران (8 أرقام)، جهّز رسالتك بالـ Spintax، وتابع الإرسال لحظياً</p>
+        </div>
+      </div>
+
+      <div id="workspaceGuestNotice" class="card" style="text-align:center;">
+        <p style="color:var(--text-secondary);margin-bottom:14px;">
+          قم بتسجيل الدخول أو إنشاء حساب جديد للحصول على <strong>50 رسالة مجانية</strong> وفتح غرفة ربط الواتساب والحملات.
+        </p>
+        <button class="btn btn-primary" onclick="openModal('authModal')">تسجيل الدخول / إنشاء حساب</button>
+      </div>
+
+      <div id="workspaceContent" class="workspace-grid hidden">
+        <!-- Left Column: WhatsApp Pairing Card + Multi-Browser Sessions -->
+        <div style="display:grid;gap:20px;align-content:start;">
+          <div class="card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+              <h4 style="color:var(--navy);font-weight:800;">ربط رقم الواتساب (Pairing Code)</h4>
+              <span id="waStatusBadge" class="status-badge status-cancelled">غير متصل</span>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="waBrowserLabel">اسم المتصفح / الجهاز</label>
+                <input id="waBrowserLabel" class="form-control" type="text" placeholder="مثال: كروم - المكتب" />
+              </div>
+              <div class="form-group">
+                <label for="waPhoneInput">رقم الواتساب (مع رمز الدولة)</label>
+                <input id="waPhoneInput" class="form-control" type="text" placeholder="2010xxxxxxxx" dir="ltr" />
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button id="requestPairBtn" type="button" class="btn btn-primary btn-sm" onclick="handleRequestPairingCode()">
+                استخراج كود الربط (Pairing Code)
+              </button>
+              <button id="unlinkWaBtn" type="button" class="btn btn-danger-outline btn-sm" onclick="handleDisconnectWa()">
+                تغيير الرقم / فصل الجلسة
+              </button>
+            </div>
+
+            <div id="pairingCodeBox" class="pairing-code-box hidden">
+              <div>
+                <div style="font-size:0.8rem;color:var(--text-secondary);font-weight:700;">أدخل هذا الكود في واتساب &larr; الأجهزة المرتبطة:</div>
+                <div id="pairingCodeDigits" class="pairing-code-digits">---- ----</div>
+              </div>
+              <button type="button" class="btn btn-gold btn-sm" onclick="copyPairingCode()">نسخ الكود</button>
+            </div>
+          </div>
+
+          <!-- Premium Multi-Browser Connected Sessions -->
+          <div class="card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+              <div>
+                <h4 style="color:var(--navy);font-weight:800;">المتصفحات والأرقام المرتبطة</h4>
+                <p style="font-size:0.82rem;color:var(--text-secondary);">في باقة بريميوم يمكنك تشغيل أكثر من متصفح بأرقام مختلفة على نفس الرصيد</p>
+              </div>
+              <button class="btn btn-outline btn-sm" onclick="loadSessions()">تحديث</button>
+            </div>
+            <div id="sessionsList" class="sessions-list">
+              <p style="color:var(--text-muted);font-size:0.9rem;">لا توجد جلسات متصلة بعد.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Termux-Style Campaign Builder & Live Execution -->
+        <div class="card">
+          <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">إعداد وتشغيل الحملة</h4>
+
+          <div class="form-group">
+            <label for="campaignMessage">نص الرسالة (يدعم Spintax مثل: {مرحباً|أهلاً|سلام عليكم})</label>
+            <textarea id="campaignMessage" class="form-control" rows="3" placeholder="{مرحباً|أهلاً بك}، يسعدنا تواصلك معنا..."></textarea>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="campaignImageUrl">رابط صورة (اختياري)</label>
+              <input id="campaignImageUrl" class="form-control" type="url" placeholder="https://..." dir="ltr" />
+            </div>
+            <div class="form-group">
+              <label for="campaignImageFile">أو رفع صورة من جهازك</label>
+              <input id="campaignImageFile" class="form-control" type="file" accept="image/*" onchange="handleCampaignImageUpload(event)" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <label for="campaignRecipients" style="margin:0;">أرقام المستلمين (رقم في كل سطر)</label>
+              <span id="recipientsCountBadge" class="status-badge status-processing">0 رقم صالح</span>
+            </div>
+            <textarea id="campaignRecipients" class="form-control" rows="4" dir="ltr" placeholder="201012345678&#10;201112345678" oninput="updateRecipientsCounter()"></textarea>
+            <div id="recipientsBalanceWarn" class="hidden" style="color:var(--crimson);font-size:0.82rem;font-weight:700;margin-top:5px;">
+              تنبيه: عدد الأرقام أكبر من رصيدك الحالي! سيتوقف الإرسال تلقائياً عند نفاد الرصيد.
+            </div>
+          </div>
+
+          <div class="form-row" style="align-items:end;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="campaignDelaySec">الفاصل الزمني بين الرسائل (بالثواني)</label>
+              <input id="campaignDelaySec" class="form-control" type="number" min="1" max="60" value="4" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="startCampaignBtn" type="button" class="btn btn-emerald btn-sm" onclick="handleStartCampaign()">بدء الإرسال</button>
+              <button id="pauseCampaignBtn" type="button" class="btn btn-outline btn-sm" onclick="handleStopCampaign('pause')">إيقاف مؤقت</button>
+              <button id="stopCampaignBtn" type="button" class="btn btn-danger-outline btn-sm" onclick="handleStopCampaign('stop')">إيقاف</button>
+            </div>
+          </div>
+
+          <!-- Live Progress Counters -->
+          <div class="campaign-stats-grid">
+            <div class="campaign-stat-card">
+              <span>تم الإرسال</span>
+              <strong id="statSent" style="color:var(--emerald);">0</strong>
+            </div>
+            <div class="campaign-stat-card">
+              <span>فشل</span>
+              <strong id="statFailed" style="color:var(--crimson);">0</strong>
+            </div>
+            <div class="campaign-stat-card">
+              <span>المتبقي</span>
+              <strong id="statRemaining">0</strong>
+            </div>
+            <div class="campaign-stat-card">
+              <span>رصيدك الحالي</span>
+              <strong id="statLiveBalance" style="color:var(--gold);">0</strong>
+            </div>
+          </div>
+
+          <!-- Scrolling Per-Number Log Feed -->
+          <div style="font-size:0.84rem;font-weight:800;color:var(--navy);margin-bottom:6px;">سجل الإرسال المباشر</div>
+          <div id="campaignLogFeed" class="campaign-log-feed">
+            <div style="color:var(--text-muted);font-size:0.86rem;">في انتظار بدء الحملة...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- 3 Tiers & Pricing -->
   <section id="tiersSection" class="section">
     <div class="container">
@@ -144,7 +286,6 @@
       </div>
 
       <div class="tiers-grid">
-        <!-- Basic -->
         <div class="tier-card">
           <div>
             <span class="tier-badge tier-basic">عادي &bull; البداية المجانية</span>
@@ -154,15 +295,14 @@
             </div>
             <ul class="tier-features">
               <li>50 رسالة ترحيبية مجانية (محمية برقم IP واحد)</li>
-              <li>تصفح وطلب العروض المتاحة للباقة الأساسية</li>
-              <li>متصفح وجهاز واحد أساسي</li>
+              <li>ربط واتساب عبر كود الاقتران من متصفح واحد</li>
+              <li>دعم Spintax والصور في الحملات</li>
               <li>مسار ترقية فوري لباقة بلس أو بريميوم</li>
             </ul>
           </div>
           <button class="btn btn-outline" onclick="handleStarterAction()">ابدأ مجاناً (50 رسالة)</button>
         </div>
 
-        <!-- Plus -->
         <div class="tier-card">
           <div>
             <span class="tier-badge tier-plus">بلس &bull; الاستخدام القياسي</span>
@@ -172,7 +312,6 @@
             </div>
             <ul class="tier-features">
               <li>شحن +50 رسالة إضافية إلى رصيدك</li>
-              <li>الوصول إلى عروض باقة بلس الحصرية</li>
               <li>استخدام مستقر من متصفحك وجهازك الأساسي</li>
               <li>تفعيل سريع عبر فودافون كاش أو إنستاباي</li>
             </ul>
@@ -180,7 +319,6 @@
           <button class="btn btn-emerald" onclick="openTopupModal('plus')">شحن / ترقية لـ بلس (7.5)</button>
         </div>
 
-        <!-- Premium -->
         <div class="tier-card featured">
           <div>
             <span class="tier-badge tier-premium">&#9733; بريميوم &bull; تعدد المتصفحات والأرقام</span>
@@ -191,98 +329,12 @@
             <ul class="tier-features">
               <li>شحن +50 رسالة إضافية إلى رصيدك الموحد</li>
               <li><strong>فتح عدة متصفحات وأجهزة بنفس الحساب</strong></li>
-              <li><strong>ربط رقم إرسال مختلف في كل متصفح/جلسة</strong></li>
+              <li><strong>ربط رقم واتساب مختلف في كل متصفح/جلسة</strong></li>
               <li><strong>خصم لحظي ذري من رصيد واحد مشترك بدون تعارض</strong></li>
-              <li>الوصول الكامل لجميع العروض الحصرية وعروض الشركات</li>
             </ul>
           </div>
           <button class="btn btn-gold" onclick="openTopupModal('premium')">شحن / ترقية لـ بريميوم (15)</button>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Multi-Browser & Shared Wallet Live Console -->
-  <section id="workspaceSection" class="section">
-    <div class="container">
-      <div class="section-header">
-        <div>
-          <h3>غرفة التحكم في الرصيد وتعدد المتصفحات</h3>
-          <p>اربط رقم الإرسال الخاص بهذا المتصفح وراقب استهلاك الرصيد الموحّد لحظياً</p>
-        </div>
-      </div>
-
-      <div id="workspaceGuestNotice" class="card" style="text-align:center;">
-        <p style="color:var(--text-secondary);margin-bottom:14px;">
-          قم بتسجيل الدخول أو إنشاء حساب جديد للحصول على <strong>50 رسالة مجانية</strong> وتجربة إدارة الجلسات والرصيد الموحّد.
-        </p>
-        <button class="btn btn-primary" onclick="openModal('authModal')">تسجيل الدخول / إنشاء حساب</button>
-      </div>
-
-      <div id="workspaceContent" class="workspace-grid hidden">
-        <!-- Current Browser Sender & Test Send -->
-        <div class="card">
-          <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">جلسة هذا المتصفح</h4>
-          <p style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:14px;">
-            في باقة <strong>بريميوم</strong>، يمكنك فتح متصفح آخر أو جهاز آخر وربطه برقم إرسال مختلف، وسيتم الخصم من نفس الرصيد المشترك.
-          </p>
-          <form id="sessionForm" onsubmit="handleRegisterSession(event)">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="sessionBrowserLabel">اسم المتصفح / الجهاز</label>
-                <input id="sessionBrowserLabel" class="form-control" type="text" required placeholder="مثال: كروم - المكتب" />
-              </div>
-              <div class="form-group">
-                <label for="sessionSenderNumber">رقم الإرسال في هذا المتصفح</label>
-                <input id="sessionSenderNumber" class="form-control" type="text" required placeholder="مثال: 01012345678" />
-              </div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button type="submit" class="btn btn-primary btn-sm">حفظ وربط رقم هذا المتصفح</button>
-              <button id="sendTestMsgBtn" type="button" class="btn btn-emerald btn-sm" onclick="handleSendTestMessage()">
-                إرسال رسالة (خصم 1 رصيد)
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Active Connected Browsers -->
-        <div class="card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <h4 style="color:var(--navy);font-weight:800;">المتصفحات والأرقام المرتبطة</h4>
-            <button class="btn btn-outline btn-sm" onclick="loadSessions()">تحديث</button>
-          </div>
-          <div id="sessionsList" class="sessions-list">
-            <p style="color:var(--text-muted);font-size:0.9rem;">لا توجد جلسات مسجلة بعد.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- Offers Showcase -->
-  <section id="offersSection" class="section">
-    <div class="container">
-      <div class="section-header">
-        <div>
-          <h3>العروض والصفقات المتاحة</h3>
-          <p>تصفح أحدث العروض الحصرية واطلب ما يناسب نشاطك مباشرة</p>
-        </div>
-      </div>
-
-      <div class="filters-bar">
-        <input id="offerSearchInput" class="search-input" type="search" placeholder="ابحث باسم العرض أو الوصف..." oninput="renderOffers()" />
-        <div id="categoryPills" class="category-pills">
-          <button class="pill-btn active" data-cat="all" onclick="setCategoryFilter('all', this)">الكل</button>
-          <button class="pill-btn" data-cat="باقات الرسائل" onclick="setCategoryFilter('باقات الرسائل', this)">باقات الرسائل</button>
-          <button class="pill-btn" data-cat="عروض حصرية" onclick="setCategoryFilter('عروض حصرية', this)">عروض حصرية</button>
-          <button class="pill-btn" data-cat="أدوات التسويق" onclick="setCategoryFilter('أدوات التسويق', this)">أدوات التسويق</button>
-          <button class="pill-btn" data-cat="خدمات الأعمال" onclick="setCategoryFilter('خدمات الأعمال', this)">خدمات الأعمال</button>
-        </div>
-      </div>
-
-      <div id="offersGrid" class="offers-grid">
-        <div class="card">جاري تحميل العروض...</div>
       </div>
     </div>
   </section>
@@ -341,13 +393,9 @@
 
   <footer class="footer">
     <div class="container">
-      <p>موقع العروض &copy; 2026 &mdash; منصة العروض وباقات الرسائل الاحترافية &bull; الدعم الفني عبر تيليجرام <a href="https://t.me/Reegwv" target="_blank" style="color:var(--navy);font-weight:800;">@Reegwv</a></p>
+      <p>موقع العروض &copy; 2026 &mdash; منصة إرسال الواتساب ورصيد الرسائل الموحّد &bull; الدعم الفني عبر تيليجرام <a href="https://t.me/Reegwv" target="_blank" style="color:var(--navy);font-weight:800;">@Reegwv</a></p>
     </div>
   </footer>
-
-  <!-- ====================================================================== -->
-  <!-- MODALS -->
-  <!-- ====================================================================== -->
 
   <!-- Auth Modal -->
   <div id="authModal" class="modal-backdrop">
@@ -384,37 +432,7 @@
     </div>
   </div>
 
-  <!-- Offer Order Modal ("اطلب العرض") -->
-  <div id="orderModal" class="modal-backdrop">
-    <div class="modal">
-      <div class="modal-header">
-        <h4>اطلب العرض الآن</h4>
-        <button class="close-btn" onclick="closeModal('orderModal')">&times;</button>
-      </div>
-      <form id="orderForm" onsubmit="handleOrderSubmit(event)">
-        <input id="orderOfferId" type="hidden" />
-        <div class="card" style="background:var(--bg-ivory);margin-bottom:14px;padding:14px;">
-          <div id="orderOfferTitle" style="font-weight:800;color:var(--navy);"></div>
-          <div id="orderOfferPrice" style="color:var(--emerald);font-weight:800;margin-top:4px;"></div>
-        </div>
-        <div class="form-group">
-          <label for="orderCustomerName">الاسم</label>
-          <input id="orderCustomerName" class="form-control" type="text" required />
-        </div>
-        <div class="form-group">
-          <label for="orderCustomerPhone">رقم الهاتف / واتساب</label>
-          <input id="orderCustomerPhone" class="form-control" type="text" required />
-        </div>
-        <div class="form-group">
-          <label for="orderNotes">ملاحظات إضافية (اختياري)</label>
-          <textarea id="orderNotes" class="form-control" rows="2"></textarea>
-        </div>
-        <button type="submit" class="btn btn-primary" style="width:100%;">تأكيد طلب العرض</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Manual Top-Up / Upgrade Modal ("شحن / ترقية") -->
+  <!-- Manual Top-Up / Upgrade Modal -->
   <div id="topupModal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-header">
