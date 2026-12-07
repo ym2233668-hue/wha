@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>موقع العروض | عروض حصرية وباقات رسائل احترافية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <!-- 1st Offense Warning Banner -->
+  <div id="warningBanner" class="warning-banner hidden">
+    <div class="container warning-banner-inner">
+      <div>
+        <strong>تحذير أمني (الإنذار الأول):</strong>
+        <span>يُمنع إنشاء أو استخدام أكثر من حساب من نفس عنوان الـ IP. تكرار المخالفة سيؤدي إلى حظر فوري ودائم.</span>
+      </div>
+      <button class="btn btn-sm btn-outline" onclick="openModal('warningModal')">التفاصيل</button>
+    </div>
+  </div>
+
+  <!-- Zero-Balance Exhausted Banner -->
+  <div id="zeroBalanceBanner" class="tracker-alert-banner hidden">
+    <div class="container warning-banner-inner">
+      <div>
+        <strong>انتهى الرصيد (0 رسالة):</strong>
+        <span>تم إيقاف الإرسال عبر جميع المتصفحات والجلسات لحين شحن الرصيد.</span>
+      </div>
+      <button class="btn btn-sm btn-gold" onclick="openTopupModal('plus')">شحن الرصيد الآن</button>
+    </div>
+  </div>
+
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="index.html" class="brand">
+        <div class="brand-mark">ع</div>
+        <div class="brand-text">
+          <h1>موقع العروض</h1>
+          <span>صفقات ذكية &bull; رصيد رسائل موحّد</span>
+        </div>
+      </a>
+
+      <ul class="nav-links">
+        <li><a href="#offersSection" class="active">العروض الحصرية</a></li>
+        <li><a href="#tiersSection">الباقات والأسعار</a></li>
+        <li><a href="#workspaceSection">الرصيد وتعدد المتصفحات</a></li>
+        <li><a href="#historySection">السجل والطلبات</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        <div id="navWalletPill" class="wallet-pill hidden">
+          <span>الرصيد:</span>
+          <span id="navBalanceCount" class="count">0</span>
+          <span>رسالة</span>
+          <span id="navTierBadge" class="tier-badge tier-basic">عادي</span>
+        </div>
+        <a id="adminNavLink" href="admin.html" class="btn btn-sm btn-outline hidden">لوحة الإدارة</a>
+        <button id="authOpenBtn" class="btn btn-primary btn-sm" onclick="openModal('authModal')">تسجيل الدخول</button>
+        <button id="topupNavBtn" class="btn btn-gold btn-sm hidden" onclick="openTopupModal('plus')">شحن / ترقية</button>
+        <button id="logoutBtn" class="btn btn-outline btn-sm hidden" onclick="handleLogout()">خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Persistent Live Wallet & Credit Tracker -->
+  <section id="liveTrackerBar" class="live-tracker-bar hidden">
+    <div class="container live-tracker-inner">
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span style="font-weight:800;color:var(--navy);">متتبع الرصيد المباشر</span>
+        <span id="trackerTierBadge" class="tier-badge tier-basic">عادي</span>
+        <span id="lowBalanceBadge" class="status-badge status-warning hidden">رصيد منخفض (&le; 5 رسائل)</span>
+        <span id="zeroBalanceBadge" class="status-badge status-banned hidden">انتهى الرصيد</span>
+      </div>
+
+      <div class="tracker-progress-wrap">
+        <div class="tracker-progress-meta">
+          <span>الرصيد المتبقي: <strong id="trackerBalanceText" style="color:var(--navy);">0</strong> رسالة</span>
+          <span id="trackerStatusHint">مزامنة لحظية عبر كل الجلسات</span>
+        </div>
+        <div class="progress-track">
+          <div id="trackerProgressFill" class="progress-fill" style="width:0%;"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-sm btn-gold" onclick="openTopupModal('plus')">شحن بلس (7.5)</button>
+        <button class="btn btn-sm btn-primary" onclick="openTopupModal('premium')">ترقية لبريميوم (15)</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container">
+      <div class="hero-card">
+        <div>
+          <span class="hero-kicker">&#9733; منصة العروض المتكاملة والرسائل الذكية</span>
+          <h2>عروض مختارة بعناية، ورصيد رسائل موحّد يعمل عبر جميع متصفحاتك</h2>
+          <p>
+            ابدأ بـ <strong>50 رسالة مجانية</strong> فور التسجيل، واستفد من خصومات حصرية، أو انتقل إلى باقة
+            <strong>بريميوم</strong> لتشغيل عدة متصفحات وأجهزة بأرقام إرسال مختلفة على رصيد واحد مشترك بخصم لحظي آمن.
+          </p>
+          <div class="hero-cta">
+            <a href="#offersSection" class="btn btn-primary">تصفح العروض</a>
+            <a href="#tiersSection" class="btn btn-gold">استكشف الباقات</a>
+          </div>
+        </div>
+
+        <div class="hero-stats-panel">
+          <div class="stat-row">
+            <span>الباقة الترحيبية (عادي)</span>
+            <strong>50 رسالة مجانية</strong>
+          </div>
+          <div class="stat-row">
+            <span>باقة بلس (50 رسالة)</span>
+            <strong>7.5 فقط (0.15 / رسالة)</strong>
+          </div>
+          <div class="stat-row">
+            <span>باقة بريميوم (50 رسالة)</span>
+            <strong>15 فقط &bull; تعدد المتصفحات</strong>
+          </div>
+          <div class="stat-row">
+            <span>حماية الحسابات</span>
+            <strong style="color:var(--emerald);">فحص فوري ضد التعدد على IP</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 Tiers & Pricing -->
+  <section id="tiersSection" class="section">
+    <div class="container">
+      <div class="section-header">
+        <div>
+          <h3>الباقات ومستويات العضوية</h3>
+          <p>اختر الباقة المناسبة لاحتياجك مع إمكانية الشحن والترقية اليدوية في أي وقت</p>
+        </div>
+      </div>
+
+      <div class="tiers-grid">
+        <!-- Basic -->
+        <div class="tier-card">
+          <div>
+            <span class="tier-badge tier-basic">عادي &bull; البداية المجانية</span>
+            <div class="tier-price">
+              <span class="amount">مجاناً</span>
+              <span class="unit">/ 50 رسالة عند التسجيل الأول</span>
+            </div>
+            <ul class="tier-features">
+              <li>50 رسالة ترحيبية مجانية (محمية برقم IP واحد)</li>
+              <li>تصفح وطلب العروض المتاحة للباقة الأساسية</li>
+              <li>متصفح وجهاز واحد أساسي</li>
+              <li>مسار ترقية فوري لباقة بلس أو بريميوم</li>
+            </ul>
+          </div>
+          <button class="btn btn-outline" onclick="handleStarterAction()">ابدأ مجاناً (50 رسالة)</button>
+        </div>
+
+        <!-- Plus -->
+        <div class="tier-card">
+          <div>
+            <span class="tier-badge tier-plus">بلس &bull; الاستخدام القياسي</span>
+            <div class="tier-price">
+              <span class="amount">7.5</span>
+              <span class="unit">/ 50 رسالة (0.15 للرسالة)</span>
+            </div>
+            <ul class="tier-features">
+              <li>شحن +50 رسالة إضافية إلى رصيدك</li>
+              <li>الوصول إلى عروض باقة بلس الحصرية</li>
+              <li>استخدام مستقر من متصفحك وجهازك الأساسي</li>
+              <li>تفعيل سريع عبر فودافون كاش أو إنستاباي</li>
+            </ul>
+          </div>
+          <button class="btn btn-emerald" onclick="openTopupModal('plus')">شحن / ترقية لـ بلس (7.5)</button>
+        </div>
+
+        <!-- Premium -->
+        <div class="tier-card featured">
+          <div>
+            <span class="tier-badge tier-premium">&#9733; بريميوم &bull; تعدد المتصفحات والأرقام</span>
+            <div class="tier-price">
+              <span class="amount">15</span>
+              <span class="unit">/ 50 رسالة (0.30 للرسالة)</span>
+            </div>
+            <ul class="tier-features">
+              <li>شحن +50 رسالة إضافية إلى رصيدك الموحد</li>
+              <li><strong>فتح عدة متصفحات وأجهزة بنفس الحساب</strong></li>
+              <li><strong>ربط رقم إرسال مختلف في كل متصفح/جلسة</strong></li>
+              <li><strong>خصم لحظي ذري من رصيد واحد مشترك بدون تعارض</strong></li>
+              <li>الوصول الكامل لجميع العروض الحصرية وعروض الشركات</li>
+            </ul>
+          </div>
+          <button class="btn btn-gold" onclick="openTopupModal('premium')">شحن / ترقية لـ بريميوم (15)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Multi-Browser & Shared Wallet Live Console -->
+  <section id="workspaceSection" class="section">
+    <div class="container">
+      <div class="section-header">
+        <div>
+          <h3>غرفة التحكم في الرصيد وتعدد المتصفحات</h3>
+          <p>اربط رقم الإرسال الخاص بهذا المتصفح وراقب استهلاك الرصيد الموحّد لحظياً</p>
+        </div>
+      </div>
+
+      <div id="workspaceGuestNotice" class="card" style="text-align:center;">
+        <p style="color:var(--text-secondary);margin-bottom:14px;">
+          قم بتسجيل الدخول أو إنشاء حساب جديد للحصول على <strong>50 رسالة مجانية</strong> وتجربة إدارة الجلسات والرصيد الموحّد.
+        </p>
+        <button class="btn btn-primary" onclick="openModal('authModal')">تسجيل الدخول / إنشاء حساب</button>
+      </div>
+
+      <div id="workspaceContent" class="workspace-grid hidden">
+        <!-- Current Browser Sender & Test Send -->
+        <div class="card">
+          <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">جلسة هذا المتصفح</h4>
+          <p style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:14px;">
+            في باقة <strong>بريميوم</strong>، يمكنك فتح متصفح آخر أو جهاز آخر وربطه برقم إرسال مختلف، وسيتم الخصم من نفس الرصيد المشترك.
+          </p>
+          <form id="sessionForm" onsubmit="handleRegisterSession(event)">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="sessionBrowserLabel">اسم المتصفح / الجهاز</label>
+                <input id="sessionBrowserLabel" class="form-control" type="text" required placeholder="مثال: كروم - المكتب" />
+              </div>
+              <div class="form-group">
+                <label for="sessionSenderNumber">رقم الإرسال في هذا المتصفح</label>
+                <input id="sessionSenderNumber" class="form-control" type="text" required placeholder="مثال: 01012345678" />
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary btn-sm">حفظ وربط رقم هذا المتصفح</button>
+              <button id="sendTestMsgBtn" type="button" class="btn btn-emerald btn-sm" onclick="handleSendTestMessage()">
+                إرسال رسالة (خصم 1 رصيد)
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Active Connected Browsers -->
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+            <h4 style="color:var(--navy);font-weight:800;">المتصفحات والأرقام المرتبطة</h4>
+            <button class="btn btn-outline btn-sm" onclick="loadSessions()">تحديث</button>
+          </div>
+          <div id="sessionsList" class="sessions-list">
+            <p style="color:var(--text-muted);font-size:0.9rem;">لا توجد جلسات مسجلة بعد.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Offers Showcase -->
+  <section id="offersSection" class="section">
+    <div class="container">
+      <div class="section-header">
+        <div>
+          <h3>العروض والصفقات المتاحة</h3>
+          <p>تصفح أحدث العروض الحصرية واطلب ما يناسب نشاطك مباشرة</p>
+        </div>
+      </div>
+
+      <div class="filters-bar">
+        <input id="offerSearchInput" class="search-input" type="search" placeholder="ابحث باسم العرض أو الوصف..." oninput="renderOffers()" />
+        <div id="categoryPills" class="category-pills">
+          <button class="pill-btn active" data-cat="all" onclick="setCategoryFilter('all', this)">الكل</button>
+          <button class="pill-btn" data-cat="باقات الرسائل" onclick="setCategoryFilter('باقات الرسائل', this)">باقات الرسائل</button>
+          <button class="pill-btn" data-cat="عروض حصرية" onclick="setCategoryFilter('عروض حصرية', this)">عروض حصرية</button>
+          <button class="pill-btn" data-cat="أدوات التسويق" onclick="setCategoryFilter('أدوات التسويق', this)">أدوات التسويق</button>
+          <button class="pill-btn" data-cat="خدمات الأعمال" onclick="setCategoryFilter('خدمات الأعمال', this)">خدمات الأعمال</button>
+        </div>
+      </div>
+
+      <div id="offersGrid" class="offers-grid">
+        <div class="card">جاري تحميل العروض...</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Usage & Top-Up History -->
+  <section id="historySection" class="section hidden">
+    <div class="container">
+      <div class="section-header">
+        <div>
+          <h3>سجل استهلاك الرصيد وطلبات الشحن</h3>
+          <p>متابعة دقيقة لكل عملية خصم عبر المتصفحات وحالة طلبات الشحن والترقية</p>
+        </div>
+      </div>
+
+      <div class="workspace-grid">
+        <div class="card">
+          <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">سجل خصم الرسائل (تحديث لحظي)</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>المتصفح / رقم الإرسال</th>
+                  <th>الخصم</th>
+                  <th>المتبقي</th>
+                  <th>الوقت</th>
+                </tr>
+              </thead>
+              <tbody id="usageHistoryBody">
+                <tr><td colspan="4" style="color:var(--text-muted);">لا توجد عمليات إرسال بعد.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h4 style="color:var(--navy);font-weight:800;margin-bottom:12px;">طلبات الشحن والترقية</h4>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>الباقة</th>
+                  <th>المبلغ / الوسيلة</th>
+                  <th>المرجع</th>
+                  <th>الحالة</th>
+                </tr>
+              </thead>
+              <tbody id="topupHistoryBody">
+                <tr><td colspan="4" style="color:var(--text-muted);">لا توجد طلبات شحن بعد.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="container">
+      <p>موقع العروض &copy; 2026 &mdash; منصة العروض وباقات الرسائل الاحترافية &bull; الدعم الفني عبر تيليجرام <a href="https://t.me/Reegwv" target="_blank" style="color:var(--navy);font-weight:800;">@Reegwv</a></p>
+    </div>
+  </footer>
+
+  <!-- ====================================================================== -->
+  <!-- MODALS -->
+  <!-- ====================================================================== -->
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h4 id="authModalTitle">تسجيل الدخول</h4>
+        <button class="close-btn" onclick="closeModal('authModal')">&times;</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <button id="tabLoginBtn" class="btn btn-primary btn-sm" onclick="switchAuthMode('login')">دخول</button>
+        <button id="tabSignupBtn" class="btn btn-outline btn-sm" onclick="switchAuthMode('signup')">حساب جديد (50 مجانية)</button>
+      </div>
+      <form id="authForm" onsubmit="handleAuthSubmit(event)">
+        <div id="signupOnlyFields" class="hidden">
+          <div class="form-group">
+            <label for="authFullName">الاسم الكامل</label>
+            <input id="authFullName" class="form-control" type="text" placeholder="مثال: أحمد محمود" />
+          </div>
+          <div class="form-group">
+            <label for="authPhone">رقم الهاتف</label>
+            <input id="authPhone" class="form-control" type="text" placeholder="010xxxxxxxx" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="authEmail">البريد الإلكتروني</label>
+          <input id="authEmail" class="form-control" type="email" required placeholder="name@example.com" />
+        </div>
+        <div class="form-group">
+          <label for="authPassword">كلمة المرور</label>
+          <input id="authPassword" class="form-control" type="password" required minlength="6" placeholder="••••••" />
+        </div>
+        <button id="authSubmitBtn" type="submit" class="btn btn-primary" style="width:100%;">دخول</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Offer Order Modal ("اطلب العرض") -->
+  <div id="orderModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h4>اطلب العرض الآن</h4>
+        <button class="close-btn" onclick="closeModal('orderModal')">&times;</button>
+      </div>
+      <form id="orderForm" onsubmit="handleOrderSubmit(event)">
+        <input id="orderOfferId" type="hidden" />
+        <div class="card" style="background:var(--bg-ivory);margin-bottom:14px;padding:14px;">
+          <div id="orderOfferTitle" style="font-weight:800;color:var(--navy);"></div>
+          <div id="orderOfferPrice" style="color:var(--emerald);font-weight:800;margin-top:4px;"></div>
+        </div>
+        <div class="form-group">
+          <label for="orderCustomerName">الاسم</label>
+          <input id="orderCustomerName" class="form-control" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="orderCustomerPhone">رقم الهاتف / واتساب</label>
+          <input id="orderCustomerPhone" class="form-control" type="text" required />
+        </div>
+        <div class="form-group">
+          <label for="orderNotes">ملاحظات إضافية (اختياري)</label>
+          <textarea id="orderNotes" class="form-control" rows="2"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">تأكيد طلب العرض</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Manual Top-Up / Upgrade Modal ("شحن / ترقية") -->
+  <div id="topupModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h4>شحن الرصيد / ترقية الباقة</h4>
+        <button class="close-btn" onclick="closeModal('topupModal')">&times;</button>
+      </div>
+      <form id="topupForm" onsubmit="handleTopupSubmit(event)">
+        <div class="form-group">
+          <label for="topupTierSelect">اختر الباقة</label>
+          <select id="topupTierSelect" class="form-control" onchange="syncTopupAmount()">
+            <option value="plus">باقة بلس &mdash; +50 رسالة بـ 7.5</option>
+            <option value="premium">باقة بريميوم &mdash; +50 رسالة بـ 15 (تعدد المتصفحات والأرقام)</option>
+          </select>
+        </div>
+        <div class="card" style="background:var(--gold-light);border-color:var(--gold-border);padding:12px 14px;margin-bottom:14px;font-size:0.86rem;color:var(--navy);">
+          <div><strong>بيانات التحويل اليدوي:</strong></div>
+          <div>فودافون كاش: <strong id="vfNumberHint">01000000000</strong></div>
+          <div>إنستاباي: <strong id="ipAddressHint">username@instapay</strong></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="topupPaymentMethod">وسيلة الدفع</label>
+            <select id="topupPaymentMethod" class="form-control">
+              <option value="vodafone_cash">فودافون كاش</option>
+              <option value="instapay">إنستاباي</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="topupAmount">المبلغ المحوّل</label>
+            <input id="topupAmount" class="form-control" type="number" step="0.5" min="1" value="7.5" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="topupSenderNumber">رقم المحفظة / حساب إنستاباي المُحوِّل منه</label>
+          <input id="topupSenderNumber" class="form-control" type="text" required placeholder="010xxxxxxxx أو user@instapay" />
+        </div>
+        <div class="form-group">
+          <label for="topupRefCode">رقم العملية / المرجع</label>
+          <input id="topupRefCode" class="form-control" type="text" required placeholder="مثال: REF-982341" />
+        </div>
+        <div class="form-group">
+          <label for="topupNotes">ملاحظات (اختياري)</label>
+          <input id="topupNotes" class="form-control" type="text" />
+        </div>
+        <button type="submit" class="btn btn-gold" style="width:100%;">إرسال طلب الشحن للمراجعة</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 1st Offense Warning Modal -->
+  <div id="warningModal" class="modal-backdrop">
+    <div class="modal" style="border:2px solid var(--amber-border);">
+      <div class="modal-header">
+        <h4 style="color:var(--amber-warn);">تحذير أمني &mdash; الإنذار الأول</h4>
+        <button class="close-btn" onclick="closeModal('warningModal')">&times;</button>
+      </div>
+      <p style="color:var(--text-secondary);margin-bottom:14px;">
+        رصد نظام الحماية استخدام أكثر من حساب من نفس عنوان الـ IP الخاص بك. يُمنع منعاً باتاً إنشاء أو استخدام حسابات متعددة من نفس الـ IP لاستغلال الرصيد المجاني.
+      </p>
+      <p style="color:var(--crimson);font-weight:700;margin-bottom:18px;">
+        ملاحظة: أي مخالفة ثانية من نفس الـ IP ستؤدي إلى حظر فوري ودائم للحساب وعنوان الـ IP.
+      </p>
+      <button class="btn btn-primary" style="width:100%;" onclick="closeModal('warningModal')">فهمت، سألتزم بحساب واحد</button>
+    </div>
+  </div>
+
+  <!-- Zero-Balance Credits Exhausted Modal -->
+  <div id="zeroBalanceModal" class="modal-backdrop">
+    <div class="modal" style="border:2px solid var(--crimson-border);text-align:center;">
+      <div class="modal-header">
+        <h4 style="color:var(--crimson);">انتهى الرصيد</h4>
+        <button class="close-btn" onclick="closeModal('zeroBalanceModal')">&times;</button>
+      </div>
+      <p style="color:var(--text-secondary);margin-bottom:18px;">
+        وصل رصيدك إلى <strong>0 رسالة</strong>. تم إيقاف الإرسال عبر جميع الجلسات والمتصفحات تلقائياً لمنع أي رصيد سالب.
+      </p>
+      <div style="display:grid;gap:10px;">
+        <button class="btn btn-emerald" onclick="closeModal('zeroBalanceModal'); openTopupModal('plus');">شحن باقة بلس (+50 رسالة بـ 7.5)</button>
+        <button class="btn btn-gold" onclick="closeModal('zeroBalanceModal'); openTopupModal('premium');">شحن باقة بريميوم (+50 رسالة بـ 15)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2nd Offense Locked Ban Screen -->
+  <div id="banOverlay" class="ban-overlay hidden">
+    <div class="ban-card">
+      <div class="ban-icon">&#9940;</div>
+      <h2>تم حظر الحساب وعنوان الـ IP</h2>
+      <p>
+        تم إيقاف الوصول إلى المنصة بشكل كامل بسبب تكرار مخالفة إنشاء أو استخدام أكثر من حساب من نفس عنوان الـ IP.
+      </p>
+      <div id="banReasonBox" class="ban-reason-box">
+        فك الحظر لا يتم تلقائياً، ويمكن فك الحظر يدوياً فقط عبر التواصل مع المالك.
+      </div>
+      <a href="https://t.me/Reegwv" target="_blank" class="btn btn-primary" style="width:100%;margin-bottom:10px;">
+        التواصل مع المالك عبر تيليجرام (@Reegwv)
+      </a>
+      <button class="btn btn-outline btn-sm" onclick="handleLogout()">تسجيل الخروج</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

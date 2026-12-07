@@ -1,0 +1,10 @@
+name = "offers-platform-worker"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+ALLOWED_ORIGIN = "*"
+# Set these via `wrangler secret put` or Cloudflare Dashboard:
+# SUPABASE_URL
+# SUPABASE_ANON_KEY
+# SUPABASE_SERVICE_ROLE_KEY
