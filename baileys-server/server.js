@@ -41,14 +41,15 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const sockets = new Map();
 const pairingCodes = new Map();
+const pairingPhones = new Map();
 const statuses = new Map();
+const campaigns = new Map();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function normalizePhoneDigits(rawPhone) {
   let digits = String(rawPhone || '').replace(/\D/g, '');
   if (!digits) return '';
-  // لو رقم مصري يبدأ بـ 01 بطول 11 رقم نضيف كود مصر 20
   if (digits.length === 11 && digits.startsWith('01')) {
     digits = `20${digits.slice(1)}`;
   }
@@ -59,6 +60,55 @@ function formatPhoneToJid(phone) {
   const digits = normalizePhoneDigits(phone);
   if (!digits || digits.length < 8) return null;
   return `${digits}@s.whatsapp.net`;
+}
+
+function getDefaultCampaign(total = 0) {
+  return {
+    running: false,
+    paused: false,
+    sent: 0,
+    failed: 0,
+    remaining: total,
+    logs: [],
+  };
+}
+
+function pushCampaignLog(sessionKey, number, status, detail) {
+  const camp = campaigns.get(sessionKey) || getDefaultCampaign(0);
+  const time = new Date().toLocaleTimeString('ar-EG', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  camp.logs.unshift({ number, status, detail, time });
+  if (camp.logs.length > 60) camp.logs.length = 60;
+  campaigns.set(sessionKey, camp);
+}
+
+function waitForSocketReady(sock, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    if (sock?.user) return resolve(true);
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(Boolean(sock?.ws?.isOpen));
+      }
+    }, timeoutMs);
+
+    sock.ev.on('connection.update', (update) => {
+      if (settled) return;
+      if (update.connection === 'open' || update.qr || update.isNewLogin) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(true);
+      } else if (update.connection === 'close') {
+        settled = true;
+        clearTimeout(timer);
+        resolve(false);
+      }
+    });
+  });
 }
 
 async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshPairing = false) {
@@ -74,10 +124,14 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
     try {
       oldSock.end?.();
     } catch (_) {}
-    await sleep(400);
+    await sleep(500);
   }
 
   pairingCodes.delete(sessionKey);
+  if (cleanPhone) {
+    pairingPhones.set(sessionKey, cleanPhone);
+  }
+
   const { state, saveCreds } = await useSupabaseAuthState(supabase, sessionKey);
   const { version } = await fetchLatestBaileysVersion();
 
@@ -104,22 +158,30 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
     } else if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
-      statuses.set(sessionKey, shouldReconnect ? 'reconnecting' : 'disconnected');
 
       if (sockets.get(sessionKey) === sock) {
         sockets.delete(sessionKey);
       }
 
       if (!shouldReconnect) {
+        statuses.set(sessionKey, 'disconnected');
         pairingCodes.delete(sessionKey);
         await supabase.from('wa_sessions').delete().like('session_key', `${sessionKey}:%`);
+      } else if (!pairingCodes.has(sessionKey)) {
+        statuses.set(sessionKey, 'reconnecting');
+        setTimeout(() => {
+          getOrCreateSocket(sessionKey).catch((e) =>
+            console.error('Reconnect error:', e.message)
+          );
+        }, 2500);
       }
     }
   });
 
   if (cleanPhone && !state.creds.registered) {
     statuses.set(sessionKey, 'pairing');
-    await sleep(1200);
+    await waitForSocketReady(sock, 5000);
+    await sleep(1000);
     const code = await sock.requestPairingCode(cleanPhone);
     pairingCodes.set(sessionKey, code);
   }
@@ -136,7 +198,7 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, uptime: process.uptime() });
 });
 
-// حالة الاتصال وكود الربط
+// حالة الاتصال وكود الربط وحالة الحملة
 app.get('/api/wa/status', async (req, res) => {
   try {
     const sessionToken =
@@ -144,6 +206,9 @@ app.get('/api/wa/status', async (req, res) => {
     const sock = sockets.get(sessionToken);
     const isConnected = Boolean(sock?.user) || statuses.get(sessionToken) === 'connected';
     const code = pairingCodes.get(sessionToken) || null;
+    const phone = sock?.user?.id
+      ? sock.user.id.split(':')[0]
+      : pairingPhones.get(sessionToken) || null;
 
     res.json({
       ok: true,
@@ -151,8 +216,9 @@ app.get('/api/wa/status', async (req, res) => {
       status: isConnected ? 'connected' : statuses.get(sessionToken) || 'disconnected',
       pairingCode: code,
       pairing_code: code,
-      phone: sock?.user?.id ? sock.user.id.split(':')[0] : null,
-      phone_number: sock?.user?.id ? sock.user.id.split(':')[0] : null,
+      phone,
+      phone_number: phone,
+      campaign: campaigns.get(sessionToken) || getDefaultCampaign(0),
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -201,6 +267,36 @@ app.post('/api/wa/pair', async (req, res) => {
   }
 });
 
+// فصل الجلسة
+app.post('/api/wa/disconnect', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
+
+    const sock = sockets.get(sessionKey);
+    sockets.delete(sessionKey);
+    pairingCodes.delete(sessionKey);
+    pairingPhones.delete(sessionKey);
+    statuses.set(sessionKey, 'disconnected');
+
+    if (sock) {
+      try {
+        await sock.logout?.();
+      } catch (_) {
+        try {
+          sock.end?.();
+        } catch (_) {}
+      }
+    }
+
+    await supabase.from('wa_sessions').delete().like('session_key', `${sessionKey}:%`);
+    res.json({ ok: true, status: 'disconnected' });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
 // إرسال رسالة واحدة
 app.post('/api/wa/send', async (req, res) => {
   try {
@@ -228,7 +324,123 @@ app.post('/api/wa/send', async (req, res) => {
   }
 });
 
-// إرسال حملة لعدة أرقام
+// بدء حملة من الواجهة
+app.post('/api/wa/campaign/start', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const recipients = Array.isArray(body.recipients)
+      ? body.recipients
+      : Array.isArray(body.phones)
+      ? body.phones
+      : [];
+    const message = String(body.message || '').trim();
+    const imageUrl = body.image_url || null;
+    const delayMs = Math.min(Math.max(Number(body.delay_ms ?? body.delayMs ?? 4000), 1000), 20000);
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
+
+    if (!recipients.length || (!message && !imageUrl)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'قائمة الأرقام ونص الرسالة أو الصورة مطلوبة',
+      });
+    }
+
+    const sock = await getOrCreateSocket(sessionKey);
+    if (!sock?.user) {
+      return res.status(400).json({
+        ok: false,
+        error: 'رقم الواتساب غير متصل بعد، اربط الرقم أولاً',
+      });
+    }
+
+    const state = {
+      running: true,
+      paused: false,
+      stopRequested: false,
+      sent: 0,
+      failed: 0,
+      remaining: recipients.length,
+      logs: [],
+    };
+    campaigns.set(sessionKey, state);
+
+    (async () => {
+      for (const rawPhone of recipients) {
+        const current = campaigns.get(sessionKey);
+        if (!current || current.stopRequested) break;
+
+        while (current.paused && !current.stopRequested) {
+          await sleep(600);
+        }
+        if (current.stopRequested) break;
+
+        const jid = formatPhoneToJid(rawPhone);
+        if (!jid) {
+          current.failed += 1;
+          current.remaining = Math.max(0, current.remaining - 1);
+          pushCampaignLog(sessionKey, rawPhone, 'failed', 'رقم غير صالح');
+          continue;
+        }
+
+        try {
+          const content = imageUrl
+            ? { image: { url: imageUrl }, caption: message || '' }
+            : { text: message };
+          await sock.sendMessage(jid, content);
+          current.sent += 1;
+          current.remaining = Math.max(0, current.remaining - 1);
+          pushCampaignLog(sessionKey, jid.split('@')[0], 'sent', 'تم الإرسال بنجاح');
+        } catch (err) {
+          current.failed += 1;
+          current.remaining = Math.max(0, current.remaining - 1);
+          pushCampaignLog(sessionKey, jid.split('@')[0], 'failed', err.message || 'فشل الإرسال');
+        }
+
+        await sleep(delayMs);
+      }
+
+      const finalState = campaigns.get(sessionKey);
+      if (finalState) {
+        finalState.running = false;
+        finalState.paused = false;
+      }
+    })();
+
+    res.json({ ok: true, campaign: state });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// إيقاف مؤقت أو إنهاء الحملة
+app.post('/api/wa/campaign/stop', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const sessionKey =
+      body.session_token || req.headers['x-session-token'] || 'default';
+    const action = body.action || 'stop';
+    const current = campaigns.get(sessionKey);
+
+    if (!current) {
+      return res.json({ ok: true, paused: false });
+    }
+
+    if (action === 'pause') {
+      current.paused = !current.paused;
+      return res.json({ ok: true, paused: current.paused });
+    }
+
+    current.stopRequested = true;
+    current.paused = false;
+    current.running = false;
+    res.json({ ok: true, paused: false, stopped: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+// إرسال حملة لعدة أرقام (متوافق مع الطلبات المباشرة)
 app.post('/api/wa/campaign', async (req, res) => {
   try {
     const body = req.body || {};
