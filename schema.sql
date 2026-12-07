@@ -41,6 +41,21 @@ CREATE TABLE IF NOT EXISTS public.user_sessions (
     UNIQUE (user_id, session_token)
 );
 
+-- Persistent Baileys WhatsApp Auth & Connection State
+CREATE TABLE IF NOT EXISTS public.wa_sessions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    session_token text NOT NULL,
+    phone_number text,
+    status text NOT NULL DEFAULT 'disconnected' CHECK (status IN ('disconnected', 'pairing', 'connected', 'banned_by_wa')),
+    pairing_code text,
+    creds jsonb NOT NULL DEFAULT '{}'::jsonb,
+    keys jsonb NOT NULL DEFAULT '{}'::jsonb,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, session_token)
+);
+
 -- Offers & Deals Catalog
 CREATE TABLE IF NOT EXISTS public.offers (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -155,6 +170,11 @@ $$;
 DROP TRIGGER IF EXISTS trg_profiles_updated_at ON public.profiles;
 CREATE TRIGGER trg_profiles_updated_at
     BEFORE UPDATE ON public.profiles
+    FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_wa_sessions_updated_at ON public.wa_sessions;
+CREATE TRIGGER trg_wa_sessions_updated_at
+    BEFORE UPDATE ON public.wa_sessions
     FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 DROP TRIGGER IF EXISTS trg_offers_updated_at ON public.offers;
@@ -500,6 +520,7 @@ $$;
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wa_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.credit_usage_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.offers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.offer_orders ENABLE ROW LEVEL SECURITY;
@@ -521,6 +542,11 @@ DROP POLICY IF EXISTS "Users manage own sessions" ON public.user_sessions;
 CREATE POLICY "Users manage own sessions" ON public.user_sessions
     FOR ALL USING (auth.uid() = user_id OR public.is_admin())
     WITH CHECK (auth.uid() = user_id OR public.is_admin());
+
+-- WhatsApp Sessions (users read own status; Baileys server writes via service_role)
+DROP POLICY IF EXISTS "Users read own wa_sessions" ON public.wa_sessions;
+CREATE POLICY "Users read own wa_sessions" ON public.wa_sessions
+    FOR SELECT USING (auth.uid() = user_id OR public.is_admin());
 
 -- Credit Usage Logs
 DROP POLICY IF EXISTS "Users read own usage logs" ON public.credit_usage_logs;
