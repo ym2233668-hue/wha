@@ -122,7 +122,8 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
     const oldSock = sockets.get(sessionKey);
     sockets.delete(sessionKey);
     try {
-      oldSock.end?.();
+      oldSock.ev.removeAllListeners?.('connection.update');
+      oldSock.end?.(new Error('New pairing requested'));
     } catch (_) {}
     await sleep(500);
   }
@@ -142,38 +143,48 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
     logger: pino({ level: 'silent' }),
     auth: state,
     printQRInTerminal: false,
-    browser: ['Ubuntu', 'Chrome', '22.04.4'],
+    browser: ['Mac OS', 'Chrome', '14.4.1'],
   });
 
   sockets.set(sessionKey, sock);
-
   sock.ev.on('creds.update', saveCreds);
+
+  let pairingInProgress = Boolean(cleanPhone && !state.creds.registered);
 
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect } = update;
+    const statusCode = lastDisconnect?.error?.output?.statusCode;
 
     if (connection === 'open') {
+      pairingInProgress = false;
       statuses.set(sessionKey, 'connected');
       pairingCodes.delete(sessionKey);
     } else if (connection === 'close') {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+      console.log(`[WA CLOSE] session=${sessionKey} code=${statusCode} pairing=${pairingInProgress}`);
 
       if (sockets.get(sessionKey) === sock) {
         sockets.delete(sessionKey);
       }
 
-      if (!shouldReconnect) {
+      if (statusCode === DisconnectReason.loggedOut) {
+        pairingInProgress = false;
         statuses.set(sessionKey, 'disconnected');
         pairingCodes.delete(sessionKey);
         await supabase.from('wa_sessions').delete().like('session_key', `${sessionKey}:%`);
-      } else if (!pairingCodes.has(sessionKey)) {
+        return;
+      }
+
+      if (!pairingInProgress) {
         statuses.set(sessionKey, 'reconnecting');
         setTimeout(() => {
-          getOrCreateSocket(sessionKey).catch((e) =>
-            console.error('Reconnect error:', e.message)
-          );
-        }, 2500);
+          if (!sockets.has(sessionKey)) {
+            getOrCreateSocket(sessionKey).catch((e) =>
+              console.error('[WA RECONNECT ERROR]:', e.message)
+            );
+          }
+        }, 3000);
+      } else {
+        statuses.set(sessionKey, 'disconnected');
       }
     }
   });
@@ -182,8 +193,12 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
     statuses.set(sessionKey, 'pairing');
     await waitForSocketReady(sock, 5000);
     await sleep(1000);
-    const code = await sock.requestPairingCode(cleanPhone);
-    pairingCodes.set(sessionKey, code);
+
+    if (sockets.get(sessionKey) === sock) {
+      const code = await sock.requestPairingCode(cleanPhone);
+      pairingCodes.set(sessionKey, code);
+      console.log(`[WA PAIR CODE GENERATED] session=${sessionKey} phone=${cleanPhone} code=${code}`);
+    }
   }
 
   return sock;
@@ -245,8 +260,8 @@ app.post('/api/wa/pair', async (req, res) => {
     if (!code) {
       return res.status(200).json({
         ok: false,
-        status: statuses.get(sessionKey) || 'pairing',
-        error: 'لم يظهر الكود بعد، اضغط استخراج الكود مرة أخرى',
+        status: statuses.get(sessionKey) || 'disconnected',
+        error: 'لم يظهر الكود لأن السوكيت أغلق أو واتساب رفض الطلب مؤقتاً، راجع Deploy Logs',
       });
     }
 
@@ -259,9 +274,10 @@ app.post('/api/wa/pair', async (req, res) => {
       phone_number: cleanPhone,
     });
   } catch (err) {
-    console.error('PAIR ERROR:', err);
+    console.error('[WA PAIR ERROR]:', err);
     res.status(200).json({
       ok: false,
+      status: 'disconnected',
       error: err?.message || 'حدث خطأ أثناء توليد كود الربط',
     });
   }
