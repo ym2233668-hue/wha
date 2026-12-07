@@ -18,6 +18,7 @@ function corsHeaders(env, request) {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Session-Token, X-Browser-Fingerprint',
     'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
   };
 }
 
@@ -560,21 +561,44 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders(env, request) });
     }
 
-    const url = new URL(request.url);
-    const ip = getClientIp(request);
-
-    // Public health check
-    if (url.pathname === '/api/health' && request.method === 'GET') {
-      return jsonResponse({ ok: true, service: 'offers-platform-worker', ip }, 200, env, request);
-    }
-
-    // All other /api/* routes require authenticated Supabase user
-    const user = await authenticateUser(request, env);
-    if (!user) {
-      return jsonResponse({ ok: false, error: 'UNAUTHORIZED', message: 'يرجى تسجيل الدخول أولاً' }, 401, env, request);
-    }
-
     try {
+      const url = new URL(request.url);
+      const ip = getClientIp(request);
+
+      // Public health check
+      if (url.pathname === '/api/health' && request.method === 'GET') {
+        return jsonResponse(
+          {
+            ok: true,
+            service: 'offers-platform-worker',
+            ip,
+            env_configured: Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY && env.SUPABASE_SERVICE_ROLE_KEY),
+          },
+          200,
+          env,
+          request
+        );
+      }
+
+      if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) {
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'MISSING_WORKER_ENV',
+            message: 'يرجى إضافة SUPABASE_URL و SUPABASE_ANON_KEY و SUPABASE_SERVICE_ROLE_KEY في إعدادات Cloudflare Worker (Variables & Secrets).',
+          },
+          500,
+          env,
+          request
+        );
+      }
+
+      // All other /api/* routes require authenticated Supabase user
+      const user = await authenticateUser(request, env);
+      if (!user) {
+        return jsonResponse({ ok: false, error: 'UNAUTHORIZED', message: 'يرجى تسجيل الدخول أولاً' }, 401, env, request);
+      }
+
       if (url.pathname === '/api/security/check' && request.method === 'POST') {
         return await handleSecurityCheck(request, env, user, ip);
       }
