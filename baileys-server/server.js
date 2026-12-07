@@ -176,13 +176,23 @@ app.post('/api/wa/pair', async (req, res) => {
       return res.status(400).json({ ok: false, error: 'رقم الهاتف غير صالح' });
     }
 
-    await getOrCreateSocket(sessionKey, cleanPhone);
+    await getOrCreateSocket(sessionKey, cleanPhone, true);
     const code = pairingCodes.get(sessionKey) || null;
+
+    if (!code) {
+      return res.status(503).json({
+        ok: false,
+        error: 'تعذر توليد كود الربط حالياً، حاول مرة أخرى بعد ثوانٍ',
+      });
+    }
 
     res.json({
       ok: true,
       pairingCode: code,
+      pairing_code: code,
       status: statuses.get(sessionKey) || 'pairing',
+      phone: cleanPhone,
+      phone_number: cleanPhone,
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
