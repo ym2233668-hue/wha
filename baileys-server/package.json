@@ -1,18 +1,16 @@
 {
-  "name": "offers-platform-baileys-server",
+  "name": "wa-baileys-server",
   "version": "1.0.0",
-  "description": "Cloud Baileys WhatsApp Pairing & Campaign Server with Supabase Auth State & Atomic Credit Deduction",
+  "description": "WhatsApp Baileys automation server with Supabase session state",
   "main": "server.js",
+  "type": "commonjs",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "@hapi/boom": "^10.0.1",
-    "@supabase/supabase-js": "^2.45.4",
     "@whiskeysockets/baileys": "^6.7.8",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "pino": "^9.4.0"
+    "@supabase/supabase-js": "^2.45.4",
+    "express": "^4.21.1",
+    "pino": "^9.5.0"
   }
 }
