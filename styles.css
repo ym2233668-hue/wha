@@ -262,6 +262,101 @@ textarea {
 }
 
 /* ==========================================================================
+   WHATSAPP PAIRING & CAMPAIGN CONSOLE (LIGHT LUXURY)
+   ========================================================================== */
+.pairing-code-box {
+  background: var(--gold-light);
+  border: 2px dashed var(--gold);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.pairing-code-digits {
+  font-family: monospace;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--navy);
+  direction: ltr;
+}
+
+.campaign-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.campaign-stat-card {
+  background: var(--bg-ivory);
+  border: 1px solid var(--border-stone);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  text-align: center;
+}
+
+.campaign-stat-card span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.campaign-stat-card strong {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.campaign-log-feed {
+  background: var(--bg-ivory);
+  border: 1px solid var(--border-stone);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  height: 220px;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.log-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-white);
+  border: 1px solid var(--border-stone);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.84rem;
+}
+
+.log-entry.sent {
+  border-right: 4px solid var(--emerald);
+}
+
+.log-entry.failed,
+.log-entry.halted {
+  border-right: 4px solid var(--crimson);
+}
+
+.log-entry.stopped {
+  border-right: 4px solid var(--gold);
+}
+
+@media (max-width: 720px) {
+  .campaign-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
    BUTTONS & BADGES
    ========================================================================== */
 .btn {
