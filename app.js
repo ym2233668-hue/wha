@@ -1,5 +1,5 @@
 /**
- * موقع العروض — Storefront & Real-Time Shared Wallet Logic
+ * موقع العروض — Shared Wallet, IP Security & WhatsApp Pairing / Campaign Console
  */
 
 const CFG = window.APP_CONFIG;
@@ -9,13 +9,13 @@ const STATE = {
   user: null,
   accessToken: null,
   profile: null,
-  offers: [],
-  activeCategory: 'all',
   authMode: 'login',
   isBanned: false,
   realtimeChannel: null,
   pollTimer: null,
+  waPollTimer: null,
   zeroModalShown: false,
+  waStatus: 'disconnected',
   sessionToken: getOrCreateSessionToken(),
   fingerprint: getOrCreateFingerprint(),
 };
@@ -30,6 +30,13 @@ const TOPUP_STATUS_LABELS = {
   pending: 'قيد المراجعة',
   approved: 'تم الشحن',
   rejected: 'مرفوض',
+};
+
+const WA_STATUS_META = {
+  connected: { text: 'متصل ✅', cls: 'status-approved' },
+  pairing: { text: 'في انتظار الربط', cls: 'status-warning' },
+  disconnected: { text: 'غير متصل', cls: 'status-cancelled' },
+  banned_by_wa: { text: 'محظور من واتساب', cls: 'status-banned' },
 };
 
 function getOrCreateSessionToken() {
@@ -81,19 +88,46 @@ function escapeHtml(str) {
 }
 
 async function workerFetch(path, options = {}) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-Session-Token': STATE.sessionToken,
-    'X-Browser-Fingerprint': STATE.fingerprint,
-    ...(STATE.accessToken ? { Authorization: `Bearer ${STATE.accessToken}` } : {}),
-    ...(options.headers || {}),
-  };
-  const res = await fetch(`${CFG.WORKER_URL.replace(/\/$/, '')}${path}`, {
-    ...options,
-    headers,
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  try {
+    const headers = {
+      'Content-Type': 'application/json',
+      'X-Session-Token': STATE.sessionToken,
+      'X-Browser-Fingerprint': STATE.fingerprint,
+      ...(STATE.accessToken ? { Authorization: `Bearer ${STATE.accessToken}` } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(`${CFG.WORKER_URL.replace(/\/$/, '')}${path}`, {
+      ...options,
+      headers,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, data: { message: err?.message || 'تعذر الاتصال بالخادم' } };
+  }
+}
+
+async function baileysFetch(path, options = {}) {
+  try {
+    const base = (CFG.BAILEYS_SERVER_URL || '').replace(/\/$/, '');
+    if (!base || base.includes('YOUR_HF_SPACE')) {
+      return {
+        ok: false,
+        status: 0,
+        data: { message: 'يرجى ضبط BAILEYS_SERVER_URL في ملف config.js أولاً.' },
+      };
+    }
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(STATE.accessToken ? { Authorization: `Bearer ${STATE.accessToken}` } : {}),
+      ...(options.headers || {}),
+    };
+    const res = await fetch(`${base}${path}`, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, data: { message: err?.message || 'تعذر الاتصال بخادم الواتساب' } };
+  }
 }
 
 // ============================================================================
@@ -103,9 +137,7 @@ async function workerFetch(path, options = {}) {
 document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('vfNumberHint').textContent = CFG.PAYMENT_INFO.vodafone_cash;
   document.getElementById('ipAddressHint').textContent = CFG.PAYMENT_INFO.instapay;
-  document.getElementById('sessionBrowserLabel').value = detectBrowserLabel();
-
-  await loadOffers();
+  document.getElementById('waBrowserLabel').value = detectBrowserLabel();
 
   const { data } = await sb.auth.getSession();
   if (data?.session) {
@@ -135,17 +167,27 @@ function detectBrowserLabel() {
 async function onSignedIn(session) {
   STATE.user = session.user;
   STATE.accessToken = session.access_token;
+
+  // Update auth UI immediately so slow network calls never block the dashboard
   updateAuthUI();
 
-  try {
-    await runWorkerSecurityCheck();
-  } catch (err) {
-    console.error('Security check error:', err);
+  // Load profile directly from Supabase as fast baseline
+  const { data: fastProfile } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+  if (fastProfile) {
+    STATE.profile = fastProfile;
+    updateAuthUI();
+    if (fastProfile.is_banned) {
+      STATE.isBanned = true;
+      showBanLockScreen(fastProfile.ban_reason);
+      return;
+    }
   }
 
+  await runWorkerSecurityCheck();
   if (!STATE.isBanned) {
-    await Promise.all([loadSessions(), loadUsageHistory(), loadTopupHistory()]);
+    await Promise.all([loadSessions(), loadUsageHistory(), loadTopupHistory(), refreshWaStatus()]);
     subscribeRealtimeBalance();
+    startWaStatusPolling();
   }
   updateAuthUI();
 }
@@ -162,6 +204,10 @@ function onSignedOut() {
   if (STATE.pollTimer) {
     clearInterval(STATE.pollTimer);
     STATE.pollTimer = null;
+  }
+  if (STATE.waPollTimer) {
+    clearInterval(STATE.waPollTimer);
+    STATE.waPollTimer = null;
   }
   document.getElementById('warningBanner').classList.add('hidden');
   document.getElementById('zeroBalanceBanner').classList.add('hidden');
@@ -231,7 +277,6 @@ function syncWalletUI() {
   const tier = STATE.profile.tier || 'basic';
   const tierText = TIER_LABELS[tier] || 'عادي';
 
-  // Nav pill
   const navPill = document.getElementById('navWalletPill');
   document.getElementById('navBalanceCount').textContent = balance;
   const navTier = document.getElementById('navTierBadge');
@@ -242,8 +287,8 @@ function syncWalletUI() {
   if (balance === 0) navPill.classList.add('zero-balance');
   else if (balance <= 5) navPill.classList.add('low-balance');
 
-  // Persistent Live Tracker
   document.getElementById('trackerBalanceText').textContent = balance;
+  document.getElementById('statLiveBalance').textContent = balance;
   const trackerTier = document.getElementById('trackerTierBadge');
   trackerTier.textContent = tierText;
   trackerTier.className = `tier-badge tier-${tier}`;
@@ -256,14 +301,14 @@ function syncWalletUI() {
   const lowBadge = document.getElementById('lowBalanceBadge');
   const zeroBadge = document.getElementById('zeroBalanceBadge');
   const zeroBanner = document.getElementById('zeroBalanceBanner');
-  const sendBtn = document.getElementById('sendTestMsgBtn');
+  const startBtn = document.getElementById('startCampaignBtn');
 
   if (balance <= 0) {
     fill.classList.add('zero');
     lowBadge.classList.add('hidden');
     zeroBadge.classList.remove('hidden');
     zeroBanner.classList.remove('hidden');
-    if (sendBtn) sendBtn.disabled = true;
+    if (startBtn) startBtn.disabled = true;
     if (!STATE.zeroModalShown) {
       STATE.zeroModalShown = true;
       openModal('zeroBalanceModal');
@@ -273,15 +318,17 @@ function syncWalletUI() {
     lowBadge.classList.remove('hidden');
     zeroBadge.classList.add('hidden');
     zeroBanner.classList.add('hidden');
-    if (sendBtn) sendBtn.disabled = false;
+    if (startBtn) startBtn.disabled = false;
     STATE.zeroModalShown = false;
   } else {
     lowBadge.classList.add('hidden');
     zeroBadge.classList.add('hidden');
     zeroBanner.classList.add('hidden');
-    if (sendBtn) sendBtn.disabled = false;
+    if (startBtn) startBtn.disabled = false;
     STATE.zeroModalShown = false;
   }
+
+  updateRecipientsCounter();
 }
 
 function subscribeRealtimeBalance() {
@@ -323,11 +370,10 @@ function subscribeRealtimeBalance() {
     )
     .subscribe();
 
-  // Fallback polling every 15s for environments where WebSocket is interrupted
   if (STATE.pollTimer) clearInterval(STATE.pollTimer);
   STATE.pollTimer = setInterval(async () => {
     if (!STATE.user || STATE.isBanned) return;
-    const { data } = await sb.from('profiles').select('*').eq('id', STATE.user.id).single();
+    const { data } = await sb.from('profiles').select('*').eq('id', STATE.user.id).maybeSingle();
     if (data) {
       STATE.profile = data;
       syncWalletUI();
@@ -398,30 +444,110 @@ function handleStarterAction() {
 }
 
 // ============================================================================
-// MULTI-BROWSER SESSIONS & ATOMIC CREDIT DEDUCTION
+// WHATSAPP PAIRING & MULTI-BROWSER SESSIONS
 // ============================================================================
 
-async function handleRegisterSession(e) {
-  e.preventDefault();
+async function handleRequestPairingCode() {
   if (STATE.isBanned) return;
-  const browser_label = document.getElementById('sessionBrowserLabel').value.trim();
-  const sender_number = document.getElementById('sessionSenderNumber').value.trim();
+  const phone = document.getElementById('waPhoneInput').value.trim();
+  const browserLabel = document.getElementById('waBrowserLabel').value.trim() || detectBrowserLabel();
 
-  const res = await workerFetch('/api/sessions/register', {
+  if (!phone || phone.replace(/[^\d]/g, '').length < 10) {
+    showToast('يرجى إدخال رقم الواتساب مع رمز الدولة (مثال: 2010xxxxxxxx)');
+    return;
+  }
+
+  const btn = document.getElementById('requestPairBtn');
+  btn.disabled = true;
+  btn.textContent = 'جاري استخراج الكود...';
+
+  const res = await baileysFetch('/api/wa/pair', {
     method: 'POST',
     body: JSON.stringify({
       session_token: STATE.sessionToken,
-      browser_label,
-      sender_number,
+      phone_number: phone,
+      browser_label: browserLabel,
     }),
   });
 
+  btn.disabled = false;
+  btn.textContent = 'استخراج كود الربط (Pairing Code)';
+
   if (!res.ok) {
-    showToast(res.data?.message || 'تعذر حفظ الجلسة');
+    showToast(res.data?.message || 'تعذر استخراج كود الربط');
     return;
   }
-  showToast('تم ربط رقم الإرسال بهذا المتصفح بنجاح');
+
+  updateWaStatusUI(res.data.status, res.data.pairing_code, res.data.phone_number);
+  if (res.data.pairing_code) {
+    showToast('تم استخراج كود الربط! أدخله في تطبيق واتساب الآن.');
+  } else if (res.data.status === 'connected') {
+    showToast('الرقم متصل بالفعل!');
+    await loadSessions();
+  }
+}
+
+function copyPairingCode() {
+  const code = document.getElementById('pairingCodeDigits').textContent.trim();
+  if (!code || code === '---- ----') return;
+  navigator.clipboard.writeText(code).then(() => showToast('تم نسخ كود الربط'));
+}
+
+async function handleDisconnectWa() {
+  if (STATE.isBanned) return;
+  const res = await baileysFetch('/api/wa/disconnect', {
+    method: 'POST',
+    body: JSON.stringify({ session_token: STATE.sessionToken }),
+  });
+
+  if (!res.ok) {
+    showToast(res.data?.message || 'تعذر فصل الجلسة');
+    return;
+  }
+
+  updateWaStatusUI('disconnected', null, null);
+  document.getElementById('waPhoneInput').value = '';
+  showToast('تم فصل رقم الواتساب، يمكنك ربط رقم جديد الآن');
   await loadSessions();
+}
+
+function updateWaStatusUI(status, pairingCode, phoneNumber) {
+  STATE.waStatus = status || 'disconnected';
+  const meta = WA_STATUS_META[STATE.waStatus] || WA_STATUS_META.disconnected;
+  const badge = document.getElementById('waStatusBadge');
+  badge.textContent = phoneNumber && STATE.waStatus === 'connected' ? `${meta.text} (${phoneNumber})` : meta.text;
+  badge.className = `status-badge ${meta.cls}`;
+
+  const codeBox = document.getElementById('pairingCodeBox');
+  if (pairingCode && STATE.waStatus === 'pairing') {
+    document.getElementById('pairingCodeDigits').textContent = pairingCode;
+    codeBox.classList.remove('hidden');
+  } else {
+    codeBox.classList.add('hidden');
+  }
+}
+
+async function refreshWaStatus() {
+  if (!STATE.user || STATE.isBanned) return;
+  const res = await baileysFetch(`/api/wa/status?session_token=${encodeURIComponent(STATE.sessionToken)}`, {
+    method: 'GET',
+  });
+  if (!res.ok) return;
+
+  const prevStatus = STATE.waStatus;
+  updateWaStatusUI(res.data.status, res.data.pairing_code, res.data.phone_number);
+  if (prevStatus !== 'connected' && res.data.status === 'connected') {
+    loadSessions();
+  }
+
+  if (res.data.campaign) {
+    renderCampaignState(res.data.campaign);
+  }
+}
+
+function startWaStatusPolling() {
+  if (STATE.waPollTimer) clearInterval(STATE.waPollTimer);
+  STATE.waPollTimer = setInterval(refreshWaStatus, 3500);
 }
 
 async function loadSessions() {
@@ -431,7 +557,7 @@ async function loadSessions() {
   const sessions = res.data?.sessions || [];
 
   if (sessions.length === 0) {
-    container.innerHTML = '<p style="color:var(--text-muted);font-size:0.9rem;">لا توجد متصفحات مرتبطة بعد. قم بربط رقم الإرسال لهذا المتصفح.</p>';
+    container.innerHTML = '<p style="color:var(--text-muted);font-size:0.9rem;">لا توجد جلسات متصلة بعد.</p>';
     return;
   }
 
@@ -445,7 +571,7 @@ async function loadSessions() {
               ${escapeHtml(s.browser_label)}
               ${isCurrent ? '<span class="tier-badge tier-plus" style="margin-right:6px;">المتصفح الحالي</span>' : ''}
             </div>
-            <div style="font-size:0.84rem;color:var(--text-secondary);">رقم الإرسال: <strong>${escapeHtml(s.sender_number)}</strong></div>
+            <div style="font-size:0.84rem;color:var(--text-secondary);">رقم الواتساب: <strong dir="ltr">${escapeHtml(s.sender_number)}</strong></div>
           </div>
           <button class="btn btn-danger-outline btn-sm" onclick="removeSession('${escapeHtml(s.session_token)}')">فصل</button>
         </div>
@@ -455,6 +581,10 @@ async function loadSessions() {
 }
 
 async function removeSession(sessionToken) {
+  if (sessionToken === STATE.sessionToken) {
+    await handleDisconnectWa();
+    return;
+  }
   await workerFetch('/api/sessions/remove', {
     method: 'POST',
     body: JSON.stringify({ session_token: sessionToken }),
@@ -463,159 +593,129 @@ async function removeSession(sessionToken) {
   await loadSessions();
 }
 
-async function handleSendTestMessage() {
+// ============================================================================
+// CAMPAIGN BUILDER & LIVE EXECUTION
+// ============================================================================
+
+function parseRecipients() {
+  const raw = document.getElementById('campaignRecipients').value || '';
+  return raw
+    .split(/[\n,;]+/)
+    .map((n) => n.replace(/[^\d]/g, ''))
+    .filter((n) => n.length >= 10);
+}
+
+function updateRecipientsCounter() {
+  const list = parseRecipients();
+  document.getElementById('recipientsCountBadge').textContent = `${list.length} رقم صالح`;
+  const balance = Number(STATE.profile?.message_balance || 0);
+  document.getElementById('recipientsBalanceWarn').classList.toggle('hidden', list.length <= balance || list.length === 0);
+}
+
+async function handleCampaignImageUpload(e) {
+  const file = e.target.files?.[0];
+  if (!file || !STATE.user) return;
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+  const path = `campaigns/${STATE.user.id}/${Date.now()}.${ext}`;
+
+  showToast('جاري رفع الصورة...');
+  const { error } = await sb.storage.from('offers-media').upload(path, file, { upsert: true });
+  if (error) {
+    showToast('تعذر رفع الصورة: ' + error.message);
+    return;
+  }
+  const { data } = sb.storage.from('offers-media').getPublicUrl(path);
+  if (data?.publicUrl) {
+    document.getElementById('campaignImageUrl').value = data.publicUrl;
+    showToast('تم رفع الصورة بنجاح');
+  }
+}
+
+async function handleStartCampaign() {
   if (STATE.isBanned) return;
   if (!STATE.profile || STATE.profile.message_balance <= 0) {
     openModal('zeroBalanceModal');
     return;
   }
 
-  const res = await workerFetch('/api/credits/deduct', {
+  const message = document.getElementById('campaignMessage').value.trim();
+  const imageUrl = document.getElementById('campaignImageUrl').value.trim() || null;
+  const recipients = parseRecipients();
+  const delaySec = Math.max(1, parseInt(document.getElementById('campaignDelaySec').value || '4', 10));
+
+  if (recipients.length === 0 || (!message && !imageUrl)) {
+    showToast('يرجى إدخال نص الرسالة (أو صورة) وقائمة أرقام صحيحة');
+    return;
+  }
+
+  const res = await baileysFetch('/api/wa/campaign/start', {
     method: 'POST',
     body: JSON.stringify({
-      amount: 1,
       session_token: STATE.sessionToken,
+      message,
+      image_url: imageUrl,
+      recipients,
+      delay_ms: delaySec * 1000,
     }),
   });
 
   if (!res.ok) {
     if (res.data?.error === 'INSUFFICIENT_BALANCE') {
-      STATE.profile.message_balance = 0;
-      syncWalletUI();
       openModal('zeroBalanceModal');
-      return;
+    } else {
+      showToast(res.data?.message || 'تعذر بدء الحملة');
     }
-    showToast(res.data?.message || 'تعذر خصم الرصيد');
     return;
   }
 
-  STATE.profile.message_balance = res.data.new_balance;
-  syncWalletUI();
-  await loadUsageHistory();
-  showToast(`تم الإرسال بنجاح! الرصيد المتبقي: ${res.data.new_balance} رسالة`);
+  showToast('بدأت الحملة بنجاح!');
+  await refreshWaStatus();
 }
 
-// ============================================================================
-// OFFERS & ORDERS
-// ============================================================================
-
-async function loadOffers() {
-  const { data, error } = await sb
-    .from('offers')
-    .select('*')
-    .eq('is_active', true)
-    .order('sort_order', { ascending: true })
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    document.getElementById('offersGrid').innerHTML = '<div class="card">تعذر تحميل العروض حالياً.</div>';
-    return;
-  }
-  STATE.offers = data || [];
-  renderOffers();
-}
-
-function setCategoryFilter(cat, btn) {
-  STATE.activeCategory = cat;
-  document.querySelectorAll('#categoryPills .pill-btn').forEach((b) => b.classList.remove('active'));
-  btn.classList.add('active');
-  renderOffers();
-}
-
-function renderOffers() {
-  const q = (document.getElementById('offerSearchInput').value || '').trim().toLowerCase();
-  const grid = document.getElementById('offersGrid');
-
-  const filtered = STATE.offers.filter((o) => {
-    const matchesCat = STATE.activeCategory === 'all' || o.category === STATE.activeCategory;
-    const matchesQ =
-      !q ||
-      (o.title || '').toLowerCase().includes(q) ||
-      (o.description || '').toLowerCase().includes(q) ||
-      (o.category || '').toLowerCase().includes(q);
-    return matchesCat && matchesQ;
+async function handleStopCampaign(action) {
+  const res = await baileysFetch('/api/wa/campaign/stop', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_token: STATE.sessionToken,
+      action,
+    }),
   });
+  if (res.ok) {
+    showToast(action === 'pause' ? (res.data?.paused ? 'تم إيقاف الحملة مؤقتاً' : 'تم استئناف الحملة') : 'تم إيقاف الحملة');
+    await refreshWaStatus();
+  }
+}
 
-  if (filtered.length === 0) {
-    grid.innerHTML = '<div class="card" style="grid-column:1/-1;text-align:center;">لا توجد عروض مطابقة لبحثك حالياً.</div>';
+function renderCampaignState(c) {
+  document.getElementById('statSent').textContent = c.sent || 0;
+  document.getElementById('statFailed').textContent = c.failed || 0;
+  document.getElementById('statRemaining').textContent = c.remaining || 0;
+
+  const pauseBtn = document.getElementById('pauseCampaignBtn');
+  if (pauseBtn) {
+    pauseBtn.textContent = c.paused ? 'استئناف' : 'إيقاف مؤقت';
+  }
+
+  const feed = document.getElementById('campaignLogFeed');
+  const logs = c.logs || [];
+  if (logs.length === 0) {
+    feed.innerHTML = '<div style="color:var(--text-muted);font-size:0.86rem;">في انتظار بدء الحملة...</div>';
     return;
   }
 
-  grid.innerHTML = filtered
-    .map((o) => {
-      const tier = o.required_tier || 'basic';
-      return `
-        <article class="offer-card">
-          <div class="offer-media">
-            ${
-              o.image_url
-                ? `<img src="${escapeHtml(o.image_url)}" alt="${escapeHtml(o.title)}" loading="lazy" />`
-                : `<div class="offer-media-placeholder">${escapeHtml(o.category)}</div>`
-            }
-            ${o.badge_text ? `<span class="offer-badge">${escapeHtml(o.badge_text)}</span>` : ''}
-          </div>
-          <div class="offer-body">
-            <div class="offer-meta">
-              <span>${escapeHtml(o.category)}</span>
-              <span class="tier-badge tier-${tier}">${TIER_LABELS[tier] || 'عادي'}</span>
-            </div>
-            <h4 class="offer-title">${escapeHtml(o.title)}</h4>
-            <p class="offer-desc">${escapeHtml(o.description)}</p>
-            <div class="offer-footer">
-              <div class="price-box">
-                <span class="price-offer">${Number(o.offer_price).toFixed(2)}</span>
-                <span class="price-original">${Number(o.original_price).toFixed(2)}</span>
-              </div>
-              <button class="btn btn-primary btn-sm" onclick="openOrderModal('${o.id}')">اطلب العرض</button>
-            </div>
-          </div>
-        </article>
-      `;
-    })
+  feed.innerHTML = logs
+    .map(
+      (item) => `
+      <div class="log-entry ${escapeHtml(item.status)}">
+        <div>
+          <strong dir="ltr" style="color:var(--navy);">${escapeHtml(item.number)}</strong>
+          <span style="color:var(--text-secondary);margin-right:8px;">${escapeHtml(item.detail)}</span>
+        </div>
+        <span style="font-size:0.76rem;color:var(--text-muted);white-space:nowrap;">${escapeHtml(item.time)}</span>
+      </div>
+    `
+    )
     .join('');
-}
-
-function openOrderModal(offerId) {
-  if (STATE.isBanned) return;
-  const offer = STATE.offers.find((o) => o.id === offerId);
-  if (!offer) return;
-
-  document.getElementById('orderOfferId').value = offer.id;
-  document.getElementById('orderOfferTitle').textContent = offer.title;
-  document.getElementById('orderOfferPrice').textContent = `سعر العرض: ${Number(offer.offer_price).toFixed(2)}`;
-  if (STATE.profile) {
-    document.getElementById('orderCustomerName').value = STATE.profile.full_name || '';
-    document.getElementById('orderCustomerPhone').value = STATE.profile.phone || '';
-  }
-  openModal('orderModal');
-}
-
-async function handleOrderSubmit(e) {
-  e.preventDefault();
-  if (STATE.isBanned) return;
-
-  const offerId = document.getElementById('orderOfferId').value;
-  const offer = STATE.offers.find((o) => o.id === offerId);
-  if (!offer) return;
-
-  const { error } = await sb.from('offer_orders').insert({
-    offer_id: offer.id,
-    user_id: STATE.user?.id || null,
-    customer_name: document.getElementById('orderCustomerName').value.trim(),
-    customer_phone: document.getElementById('orderCustomerPhone').value.trim(),
-    notes: document.getElementById('orderNotes').value.trim(),
-    price_at_order: offer.offer_price,
-    status: 'pending',
-  });
-
-  if (error) {
-    showToast('تعذر إرسال الطلب: ' + error.message);
-    return;
-  }
-
-  closeModal('orderModal');
-  document.getElementById('orderForm').reset();
-  showToast('تم تسجيل طلبك بنجاح! سيتواصل معك فريقنا قريباً.');
 }
 
 // ============================================================================
@@ -697,7 +797,7 @@ async function loadUsageHistory() {
       <tr>
         <td>
           <div style="font-weight:700;color:var(--navy);">${escapeHtml(row.browser_label || 'المتصفح')}</div>
-          <div style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(row.sender_number || '-')}</div>
+          <div style="font-size:0.78rem;color:var(--text-muted);" dir="ltr">${escapeHtml(row.sender_number || '-')}</div>
         </td>
         <td style="color:var(--crimson);font-weight:800;">-${row.amount}</td>
         <td style="color:var(--emerald);font-weight:800;">${row.balance_after}</td>
