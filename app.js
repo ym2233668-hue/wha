@@ -168,10 +168,8 @@ async function onSignedIn(session) {
   STATE.user = session.user;
   STATE.accessToken = session.access_token;
 
-  // Update auth UI immediately so slow network calls never block the dashboard
   updateAuthUI();
 
-  // Load profile directly from Supabase as fast baseline
   const { data: fastProfile } = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
   if (fastProfile) {
     STATE.profile = fastProfile;
@@ -447,6 +445,21 @@ function handleStarterAction() {
 // WHATSAPP PAIRING & MULTI-BROWSER SESSIONS
 // ============================================================================
 
+function extractPairingCode(data) {
+  return data?.pairing_code || data?.pairingCode || data?.code || null;
+}
+
+function extractPhoneNumber(data) {
+  return data?.phone_number || data?.phone || null;
+}
+
+function normalizeWaStatus(rawStatus, pairingCode) {
+  if (rawStatus === 'connected') return 'connected';
+  if (rawStatus === 'banned_by_wa') return 'banned_by_wa';
+  if (pairingCode || rawStatus === 'pairing' || rawStatus === 'connecting') return 'pairing';
+  return 'disconnected';
+}
+
 async function handleRequestPairingCode() {
   if (STATE.isBanned) return;
   const phone = document.getElementById('waPhoneInput').value.trim();
@@ -466,6 +479,7 @@ async function handleRequestPairingCode() {
     body: JSON.stringify({
       session_token: STATE.sessionToken,
       phone_number: phone,
+      phone,
       browser_label: browserLabel,
     }),
   });
@@ -474,14 +488,18 @@ async function handleRequestPairingCode() {
   btn.textContent = 'استخراج كود الربط (Pairing Code)';
 
   if (!res.ok) {
-    showToast(res.data?.message || 'تعذر استخراج كود الربط');
+    showToast(res.data?.message || res.data?.error || 'تعذر استخراج كود الربط');
     return;
   }
 
-  updateWaStatusUI(res.data.status, res.data.pairing_code, res.data.phone_number);
-  if (res.data.pairing_code) {
+  const code = extractPairingCode(res.data);
+  const phoneNum = extractPhoneNumber(res.data) || phone.replace(/[^\d]/g, '');
+  const uiStatus = normalizeWaStatus(res.data.status, code);
+
+  updateWaStatusUI(uiStatus, code, phoneNum);
+  if (code) {
     showToast('تم استخراج كود الربط! أدخله في تطبيق واتساب الآن.');
-  } else if (res.data.status === 'connected') {
+  } else if (uiStatus === 'connected') {
     showToast('الرقم متصل بالفعل!');
     await loadSessions();
   }
@@ -501,7 +519,7 @@ async function handleDisconnectWa() {
   });
 
   if (!res.ok) {
-    showToast(res.data?.message || 'تعذر فصل الجلسة');
+    showToast(res.data?.message || res.data?.error || 'تعذر فصل الجلسة');
     return;
   }
 
@@ -512,15 +530,18 @@ async function handleDisconnectWa() {
 }
 
 function updateWaStatusUI(status, pairingCode, phoneNumber) {
-  STATE.waStatus = status || 'disconnected';
+  const code = pairingCode || null;
+  const normalizedStatus = normalizeWaStatus(status, code);
+  STATE.waStatus = normalizedStatus;
+
   const meta = WA_STATUS_META[STATE.waStatus] || WA_STATUS_META.disconnected;
   const badge = document.getElementById('waStatusBadge');
   badge.textContent = phoneNumber && STATE.waStatus === 'connected' ? `${meta.text} (${phoneNumber})` : meta.text;
   badge.className = `status-badge ${meta.cls}`;
 
   const codeBox = document.getElementById('pairingCodeBox');
-  if (pairingCode && STATE.waStatus === 'pairing') {
-    document.getElementById('pairingCodeDigits').textContent = pairingCode;
+  if (code && STATE.waStatus !== 'connected') {
+    document.getElementById('pairingCodeDigits').textContent = code;
     codeBox.classList.remove('hidden');
   } else {
     codeBox.classList.add('hidden');
@@ -535,8 +556,12 @@ async function refreshWaStatus() {
   if (!res.ok) return;
 
   const prevStatus = STATE.waStatus;
-  updateWaStatusUI(res.data.status, res.data.pairing_code, res.data.phone_number);
-  if (prevStatus !== 'connected' && res.data.status === 'connected') {
+  const code = extractPairingCode(res.data);
+  const phoneNum = extractPhoneNumber(res.data);
+  const uiStatus = normalizeWaStatus(res.data.status, code);
+
+  updateWaStatusUI(uiStatus, code, phoneNum);
+  if (prevStatus !== 'connected' && uiStatus === 'connected') {
     loadSessions();
   }
 
