@@ -65,23 +65,16 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
   const cleanPhone = phoneForPairing ? normalizePhoneDigits(phoneForPairing) : null;
 
   if (sockets.has(sessionKey) && !forceFreshPairing) {
-    const existing = sockets.get(sessionKey);
-    if (cleanPhone && !existing.authState?.creds?.registered) {
-      await sleep(1200);
-      const code = await existing.requestPairingCode(cleanPhone);
-      pairingCodes.set(sessionKey, code);
-      statuses.set(sessionKey, 'pairing');
-    }
-    return existing;
+    return sockets.get(sessionKey);
   }
 
-  // لو بنطلب كود ربط جديد، نقفل أي سوكيت قديم لنفس الجلسة عشان الكود يتولد نظيف
   if (sockets.has(sessionKey) && forceFreshPairing) {
     const oldSock = sockets.get(sessionKey);
     sockets.delete(sessionKey);
     try {
-      oldSock.end?.(new Error('Restarting for fresh pairing code'));
+      oldSock.end?.();
     } catch (_) {}
+    await sleep(400);
   }
 
   pairingCodes.delete(sessionKey);
@@ -126,13 +119,14 @@ async function getOrCreateSocket(sessionKey, phoneForPairing = null, forceFreshP
 
   if (cleanPhone && !state.creds.registered) {
     statuses.set(sessionKey, 'pairing');
-    await sleep(2500);
+    await sleep(1200);
     const code = await sock.requestPairingCode(cleanPhone);
     pairingCodes.set(sessionKey, code);
   }
 
   return sock;
 }
+
 // فحص صحة السيرفر
 app.get('/', (req, res) => {
   res.json({ ok: true, service: 'baileys-server', status: 'online' });
@@ -149,13 +143,16 @@ app.get('/api/wa/status', async (req, res) => {
       req.query.session_token || req.headers['x-session-token'] || 'default';
     const sock = sockets.get(sessionToken);
     const isConnected = Boolean(sock?.user) || statuses.get(sessionToken) === 'connected';
+    const code = pairingCodes.get(sessionToken) || null;
 
     res.json({
       ok: true,
       connected: isConnected,
       status: isConnected ? 'connected' : statuses.get(sessionToken) || 'disconnected',
-      pairingCode: pairingCodes.get(sessionToken) || null,
+      pairingCode: code,
+      pairing_code: code,
       phone: sock?.user?.id ? sock.user.id.split(':')[0] : null,
+      phone_number: sock?.user?.id ? sock.user.id.split(':')[0] : null,
     });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -180,9 +177,10 @@ app.post('/api/wa/pair', async (req, res) => {
     const code = pairingCodes.get(sessionKey) || null;
 
     if (!code) {
-      return res.status(503).json({
+      return res.status(200).json({
         ok: false,
-        error: 'تعذر توليد كود الربط حالياً، حاول مرة أخرى بعد ثوانٍ',
+        status: statuses.get(sessionKey) || 'pairing',
+        error: 'لم يظهر الكود بعد، اضغط استخراج الكود مرة أخرى',
       });
     }
 
@@ -195,7 +193,11 @@ app.post('/api/wa/pair', async (req, res) => {
       phone_number: cleanPhone,
     });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    console.error('PAIR ERROR:', err);
+    res.status(200).json({
+      ok: false,
+      error: err?.message || 'حدث خطأ أثناء توليد كود الربط',
+    });
   }
 });
 
