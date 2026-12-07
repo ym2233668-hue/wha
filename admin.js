@@ -1,5 +1,5 @@
 /**
- * موقع العروض — Admin Command Center Logic
+ * موقع العروض — Admin Command Center (Top-Ups, User Credits & IP Security)
  */
 
 const CFG = window.APP_CONFIG;
@@ -8,16 +8,9 @@ const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
 const ADMIN_STATE = {
   session: null,
   users: [],
-  offers: [],
 };
 
 const TIER_LABELS = { basic: 'عادي', plus: 'بلس', premium: 'بريميوم' };
-const ORDER_STATUS_LABELS = {
-  pending: 'جديد',
-  processing: 'قيد التنفيذ',
-  completed: 'مكتمل',
-  cancelled: 'ملغي',
-};
 const IP_STATUS_LABELS = {
   clean: 'سليم',
   warning: 'إنذار أول',
@@ -97,182 +90,11 @@ function switchAdminTab(tabId, btn) {
 }
 
 async function refreshAllAdminData() {
-  await Promise.all([
-    loadAdminOffers(),
-    loadAdminOrders(),
-    loadAdminTopups(),
-    loadAdminUsers(),
-    loadAdminIpSecurity(),
-  ]);
+  await Promise.all([loadAdminTopups(), loadAdminUsers(), loadAdminIpSecurity()]);
 }
 
 // ============================================================================
-// 1. OFFERS MANAGER + SUPABASE STORAGE UPLOAD (offers-media)
-// ============================================================================
-
-async function loadAdminOffers() {
-  const { data } = await sb.from('offers').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: false });
-  ADMIN_STATE.offers = data || [];
-  const tbody = document.getElementById('adminOffersBody');
-
-  if (ADMIN_STATE.offers.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6">لا توجد عروض مسجلة.</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = ADMIN_STATE.offers
-    .map(
-      (o) => `
-      <tr>
-        <td style="font-weight:700;color:var(--navy);">${escapeHtml(o.title)}</td>
-        <td>${escapeHtml(o.category)}</td>
-        <td><strong style="color:var(--emerald);">${o.offer_price}</strong> <span style="text-decoration:line-through;color:var(--text-muted);font-size:0.8rem;">${o.original_price}</span></td>
-        <td><span class="tier-badge tier-${o.required_tier}">${TIER_LABELS[o.required_tier]}</span></td>
-        <td><span class="status-badge ${o.is_active ? 'status-approved' : 'status-cancelled'}">${o.is_active ? 'مفعّل' : 'مخفي'}</span></td>
-        <td style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-outline btn-sm" onclick="editOffer('${o.id}')">تعديل</button>
-          <button class="btn btn-outline btn-sm" onclick="toggleOfferActive('${o.id}', ${!o.is_active})">${o.is_active ? 'إخفاء' : 'تفعيل'}</button>
-          <button class="btn btn-danger-outline btn-sm" onclick="deleteOffer('${o.id}')">حذف</button>
-        </td>
-      </tr>
-    `
-    )
-    .join('');
-}
-
-async function saveOffer(e) {
-  e.preventDefault();
-  const id = document.getElementById('editOfferId').value;
-  let imageUrl = document.getElementById('offerImageUrl').value.trim() || null;
-
-  const fileInput = document.getElementById('offerImageFile');
-  if (fileInput.files && fileInput.files[0]) {
-    const file = fileInput.files[0];
-    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-    const path = `offers/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-    const { error: uploadErr } = await sb.storage.from('offers-media').upload(path, file, { upsert: true });
-    if (uploadErr) {
-      showToast('فشل رفع الصورة: ' + uploadErr.message);
-      return;
-    }
-    const { data: urlData } = sb.storage.from('offers-media').getPublicUrl(path);
-    imageUrl = urlData?.publicUrl || imageUrl;
-  }
-
-  const payload = {
-    title: document.getElementById('offerTitle').value.trim(),
-    category: document.getElementById('offerCategory').value,
-    description: document.getElementById('offerDesc').value.trim(),
-    original_price: parseFloat(document.getElementById('offerOrigPrice').value),
-    offer_price: parseFloat(document.getElementById('offerNewPrice').value),
-    required_tier: document.getElementById('offerRequiredTier').value,
-    badge_text: document.getElementById('offerBadgeText').value.trim() || null,
-    image_url: imageUrl,
-  };
-
-  let error;
-  if (id) {
-    ({ error } = await sb.from('offers').update(payload).eq('id', id));
-  } else {
-    ({ error } = await sb.from('offers').insert(payload));
-  }
-
-  if (error) {
-    showToast('تعذر حفظ العرض: ' + error.message);
-    return;
-  }
-  showToast(id ? 'تم تحديث العرض بنجاح' : 'تمت إضافة العرض بنجاح');
-  resetOfferForm();
-  await loadAdminOffers();
-}
-
-function editOffer(id) {
-  const o = ADMIN_STATE.offers.find((item) => item.id === id);
-  if (!o) return;
-  document.getElementById('offerFormTitle').textContent = 'تعديل العرض';
-  document.getElementById('editOfferId').value = o.id;
-  document.getElementById('offerTitle').value = o.title;
-  document.getElementById('offerCategory').value = o.category;
-  document.getElementById('offerDesc').value = o.description;
-  document.getElementById('offerOrigPrice').value = o.original_price;
-  document.getElementById('offerNewPrice').value = o.offer_price;
-  document.getElementById('offerRequiredTier').value = o.required_tier;
-  document.getElementById('offerBadgeText').value = o.badge_text || '';
-  document.getElementById('offerImageUrl').value = o.image_url || '';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function resetOfferForm() {
-  document.getElementById('offerFormTitle').textContent = 'إضافة عرض جديد';
-  document.getElementById('editOfferId').value = '';
-  document.getElementById('adminOfferForm').reset();
-}
-
-async function toggleOfferActive(id, nextState) {
-  await sb.from('offers').update({ is_active: nextState }).eq('id', id);
-  await loadAdminOffers();
-}
-
-async function deleteOffer(id) {
-  if (!confirm('هل تريد حذف هذا العرض نهائياً؟')) return;
-  const { error } = await sb.from('offers').delete().eq('id', id);
-  if (error) {
-    showToast('تعذر الحذف (ربما يرتبط بطلبات حالية، يمكنك إخفاؤه بدلاً من ذلك)');
-    return;
-  }
-  showToast('تم حذف العرض');
-  await loadAdminOffers();
-}
-
-// ============================================================================
-// 2. ORDERS MANAGER
-// ============================================================================
-
-async function loadAdminOrders() {
-  const { data } = await sb
-    .from('offer_orders')
-    .select('*, offers(title)')
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  const tbody = document.getElementById('adminOrdersBody');
-  if (!data || data.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7">لا توجد طلبات عروض بعد.</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = data
-    .map(
-      (ord) => `
-      <tr>
-        <td style="font-weight:700;color:var(--navy);">${escapeHtml(ord.offers?.title || 'عرض')}</td>
-        <td>${escapeHtml(ord.customer_name)}</td>
-        <td>${escapeHtml(ord.customer_phone)}</td>
-        <td style="color:var(--emerald);font-weight:800;">${ord.price_at_order}</td>
-        <td style="font-size:0.84rem;color:var(--text-secondary);">${escapeHtml(ord.notes || '-')}</td>
-        <td><span class="status-badge status-${ord.status}">${ORDER_STATUS_LABELS[ord.status] || ord.status}</span></td>
-        <td>
-          <select class="form-control" style="padding:5px 8px;font-size:0.82rem;" onchange="updateOrderStatus('${ord.id}', this.value)">
-            <option value="pending" ${ord.status === 'pending' ? 'selected' : ''}>جديد</option>
-            <option value="processing" ${ord.status === 'processing' ? 'selected' : ''}>قيد التنفيذ</option>
-            <option value="completed" ${ord.status === 'completed' ? 'selected' : ''}>مكتمل</option>
-            <option value="cancelled" ${ord.status === 'cancelled' ? 'selected' : ''}>ملغي</option>
-          </select>
-        </td>
-      </tr>
-    `
-    )
-    .join('');
-}
-
-async function updateOrderStatus(orderId, status) {
-  await sb.from('offer_orders').update({ status }).eq('id', orderId);
-  showToast('تم تحديث حالة الطلب');
-  await loadAdminOrders();
-}
-
-// ============================================================================
-// 3. TOP-UPS & CREDITS MANAGER
+// 1. TOP-UPS & CREDITS MANAGER
 // ============================================================================
 
 async function loadAdminTopups() {
@@ -418,7 +240,7 @@ async function adjustUserCredits(userId) {
 }
 
 // ============================================================================
-// 4. IP SECURITY & BAN CONTROL
+// 2. IP SECURITY & BAN CONTROL
 // ============================================================================
 
 async function loadAdminIpSecurity() {
